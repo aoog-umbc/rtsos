@@ -15,55 +15,108 @@
 import math
 from pathlib import Path
 
+from dask.tokenize import tokenize
+
 import xarray as xr
 
 from .core import Program
 from .parameters import Parameters as P
+from .pace_input import (
+    HDF5_INPUT_FORMATS, LAND_SPECTRAL_DIM, prepare_pace_input, write_hdf5_input,
+    embed_land_spectrum, write_land_spectrum_text,
+)
+
+
+OCEAN_INPUT_FIELDS = frozenset({
+    "albedo_ground", "water_depth_max", "chla",
+    "phytoplankton_index_refraction", "phytoplankton_spectral_slope",
+    "sediment_sample_num", "sediment_spectral_slope", "sediment_concentration",
+    "adg440", "bbp660_BackscatterCoeff", "Bp660_BackscatterFraction", "Sdg", "Sbp", "S_Bp",
+    "CHLA_HOMOGENEITY", "OCEAN_RAMAN_FLAG", "OCEAN_FCHLA_FLAG", "OCEAN_FCDOM_FLAG",
+    "ap_select", "NonPhotochemicalQuenching_FLAG", "OCEAN_PHMX_ONE", "SUN_GLINT_FLAG",
+})
 
 
 class PACE(Program):
     """Class that drives `rtsos PACE_Simulator_DoubleK`"""
 
+    static_input_dims = (LAND_SPECTRAL_DIM,)
+
     def __init__(self, *args, **kwargs):
         self.program = __name__.replace(".", "_")
         super().__init__(*args, **kwargs)
 
-    def infile(self, path: Path, dataset: xr.Dataset) -> tuple[Path, Path]:
-        """Append optional wind direction after the output filename.
+    def scene_input(self, inputs: xr.Dataset) -> xr.Dataset:
+        if bool((inputs.OCEAN_CASE_SELECT < 0).all()):
+            # These controls are ignored/disabled by the land calculation.
+            return inputs.drop_vars(list(OCEAN_INPUT_FIELDS), errors="ignore")
+        return inputs
 
-        Wind_Direction is a sweep coordinate, in degrees counterclockwise from
-        viewing azimuth zero, pointing toward where the wind blows. Keeping it
-        in dataset also makes the output filename distinct for each direction.
-        When the vector is accepted, Fortran returns 2*NPHIV azimuths on
-        [0,360), rather than NPHIV on [0,180]. Read the actual grid from PhiV.
+    def sweep_inputs(self, inputs: xr.Dataset) -> xr.Dataset:
+        return super().sweep_inputs(self.scene_input(inputs))
+
+    def infile(self, path: Path, dataset: xr.Dataset,
+               input_format: str = "h5") -> tuple[Path, Path]:
+        """Write one scene using the same NetCDF4/HDF5 schema as the generators.
+
+        The public wrapper input may contain sweep dimensions; Program.run
+        selects scalar combinations before calling this method. Heritage text
+        can still be requested explicitly with input_format="txt".
         """
-        direction = dataset.get(P.Wind_Direction.__name__)
-        wind_vector = None
-        if direction is not None and dataset[P.OCEAN_CASE_SELECT.__name__].item() >= 0:
-            angle = float(direction.item())
-            if not math.isnan(angle):
-                if not math.isfinite(angle):
-                    raise ValueError("Wind_Direction must be finite, or NaN to omit it")
-                angle = math.radians(angle % 360.0)
-                wind_vector = math.cos(angle), math.sin(angle)
+        scene = prepare_pace_input(self.scene_input(dataset))
+        fmt = input_format.lower().lstrip(".")
+        if fmt not in ("txt", *HDF5_INPUT_FORMATS):
+            raise ValueError("Unsupported PACE input_format")
+        if fmt == "txt" and scene.Use_User_Whitecap_Fraction.item():
+            raise ValueError("User whitecap fraction requires HDF5 input")
+        if fmt != "txt":
+            scene = embed_land_spectrum(scene)
+        identity = scene if scene.OCEAN_CASE_SELECT.item() < 0 else dataset
+        outfile = Path(tokenize(identity, ensure_deterministic=True)).with_suffix(".outfile")
+        infile = outfile.with_suffix(".infile." + fmt)
+        if fmt != "txt":
+            scene = scene.assign_coords(OUTFILE=str(path / outfile))
+            write_hdf5_input(path / infile, scene)
+        else:
+            self._write_text_input(path / infile, path / outfile, scene)
+        return infile, outfile.with_suffix(".outfile.h5")
 
-        infile, outfile = super().infile(path, dataset)
-        if wind_vector is not None:
-            with (path / infile).open("a") as stream:
-                stream.write(
-                    f"{wind_vector[0]:.17g} {wind_vector[1]:.17g}"
-                    "  # wind direction cosines (blows toward)\n"
-                )
-        return infile, outfile
+    def _write_text_input(self, filename: Path, outfile: Path, scene: xr.Dataset) -> None:
+        """Serialize only the established positional fields and wind trailer."""
+        ocean = scene.OCEAN_CASE_SELECT.item() >= 0
+
+        lines = []
+        for name in self.params:
+            if not ocean and name in OCEAN_INPUT_FIELDS:
+                continue
+            if name not in scene:
+                raise ValueError("Missing required PACE parameter: " + name)
+            param = scene[name]
+            lines.append(f"{param.item():<24} # {param.attrs.get('long_name', name)}")
+        if not ocean:
+            if LAND_SPECTRAL_DIM in scene:
+                spectrum_file = filename.with_suffix('.land.txt')
+                write_land_spectrum_text(spectrum_file, scene)
+                lines.append(str(spectrum_file))
+            else:
+                lines.append(str(scene.land_ref_spectra_filename.item()))
+        lines.append(str(outfile))
+        angle = float(scene.Wind_Direction.item())
+        if ocean and not math.isnan(angle):
+            angle = math.radians(angle)
+            lines.append(f"{math.cos(angle):.17g} {math.sin(angle):.17g}  # wind direction cosines (blows toward)")
+        filename.write_text("\n".join(lines) + "\n")
 
 
 def init() -> PACE:
     """Prepare subclass for execution defaults"""
 
-    # values to write, in the order below, to the input file
+    # Named input values; the order is retained only for heritage text export.
     values = {
         P.Wind_Speed: 5.0,
         P.Wind_Direction: float("nan"),
+        P.Use_User_Whitecap_Fraction: 0,
+        P.Whitecap_Fraction: 0.01,
         P.Solar_Zenith_Angle: [20.0, 60.0],
         P.wv_pace_ref: 532.0,
         P.tau_ref_hi: [0.1, 0.3],
@@ -120,6 +173,7 @@ def init() -> PACE:
         P.CFILE_AP: "afglus.dat",
         P.Aerosol_Phasematrix_File_Hi: "",
         P.Aerosol_Phasematrix_File_Low: "",
+        P.land_ref_spectra_filename: "",
     }
 
     # create a dataset to hold the inputs as coordinates
@@ -127,8 +181,11 @@ def init() -> PACE:
     dataset = params.make_dataset(values)
 
     # the callable object that runs the given program
-    # Wind_Direction is serialized as a pair after OUTFILE, not a positional row.
+    # These named controls do not occupy rows in the heritage text layout.
     return PACE(
         defaults=dataset,
-        params=tuple(key for key in values if key is not P.Wind_Direction),
+        params=tuple(key for key in values if key not in (
+            P.Wind_Direction, P.Use_User_Whitecap_Fraction, P.Whitecap_Fraction,
+            P.land_ref_spectra_filename,
+        )),
     )

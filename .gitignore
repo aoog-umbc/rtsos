@@ -36,3 +36,26 @@ src/toaboa/
 
 # Include the focused PACE wind regression checks.
 !/src/checks/test_pace_wind.py
+
+# Include the Landsat wind regression checks.
+!/src/checks/test_landsat_wind.py
+
+# Include focused UV-to-SWIR wind regression checks.
+!/src/checks/test_uvswir_wind.py
+
+# Include the UV-to-SWIR generator and its reflectance reader, without run data.
+!/test/
+/test/*
+!/test/UV2SWIR/
+/test/UV2SWIR/*
+!/test/UV2SWIR/input_scripts/
+/test/UV2SWIR/input_scripts/*
+!/test/UV2SWIR/input_scripts/RT_UV2SWIR_inputfile_prepare.py
+!/test/UV2SWIR/input_scripts/plastics_reflectance_readin.py
+
+# Include the shared helper used by the tracked PACE input generators.
+!/test/PACE_Simulator/
+/test/PACE_Simulator/*
+!/test/PACE_Simulator/python_script/
+/test/PACE_Simulator/python_script/*
+!/test/PACE_Simulator/python_script/pace_input_io.py

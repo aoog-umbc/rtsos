@@ -297,7 +297,7 @@ DFUNCALPHA_VAL= (EXPOFAC+1)*(DK(2)+ALPHA_VAL)**EXPOFAC-(DK(3)+ALPHA_VAL)**EXPOFA
 END SUBROUTINE SUB_ALPHA
 
 PROGRAM SOSINT
-USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY : IEEE_IS_FINITE,IEEE_VALUE,IEEE_QUIET_NAN
+USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY : IEEE_IS_FINITE,IEEE_IS_NAN,IEEE_VALUE,IEEE_QUIET_NAN
 USE ATMOS_CONFIGURATION_DIRECTORY
 USE GLOBAL_DATA
 USE MIE_PHMX_PACE
@@ -307,7 +307,9 @@ USE SAVE_OCEAN_MOD
 USE IRRADSUNL
 USE RTUTILITY, ONLY : PI,FACTOR,NUMMIEANGMAX,PSEUDO_SPHERICAL_SHELL,&
                       SPHERICAL_SHELL_SINGLESCATTERING_CORRECTION, &
-                      WIND_VECTOR_PRESENT,WIND_X,WIND_Y
+                      WIND_VECTOR_PRESENT,WIND_X,WIND_Y,FWC_INPUT_PRESENT,FWC_INPUT
+USE hdf5
+USE hdf5_utils, ONLY : CHECK_HDF5
 USE Atmosphere_Profile
 USE PACE_INSTRUMENT_DESIGN
 USE DOUBLEKPARA
@@ -418,9 +420,6 @@ CHARACTER(LEN=360),DIMENSION(NUMMIEUSE) ::CFILE_AEROSOLS
 INTEGER :: NARGS,IARGC
 CHARACTER(LEN=360) :: INFILE   ! Modification for scripting (MJG)
 CHARACTER(LEN=360) :: OUTFILE  ! Modification for scripting (MJG)
-CHARACTER(LEN=360) :: WIND_LINE
-INTEGER :: WIND_IOSTAT,WIND_COMMENT_POS
-DOUBLE PRECISION :: WIND_DIRECTION_NORM
 DOUBLE PRECISION,PARAMETER :: WIND_NORM_TOL=1.0D-6
 ! Read inputs from the command line
 NARGS = IARGC()
@@ -439,240 +438,20 @@ ENDIF
 !  First argument is the input file
 CALL GETARG(1,INFILE)
 
-OPEN(unit=1,file=INFILE,status='old')
-
-READ(1,*)WNDSPD
-READ(1,*)THETA0
-READ(1,*)WV_PACE_REF
-READ(1,*)TAU_REF(1)
-READ(1,*)Height_Particle(1)
-READ(1,*)Height_Variance_Particle(1)
-READ(1,*)TAU_REF(2)
-READ(1,*)Height_Particle(2)
-READ(1,*)Height_Variance_Particle(2)
-READ(1,*)IAEROSOL
-READ(1,*)AeroFMF              ! user input value used only when iaerosol==-1
-READ(1,*)RH_simu
-
-READ(1,*)OCEAN_CASE_SELECT
-
-IF(OCEAN_CASE_SELECT>=0)THEN
-	READ(1,*)LBDO_LD
-	READ(1,*)WATER_DEPTH_MAX
-	READ(1,*)CHLa
-	READ(1,*)PHYTOPLANKTON_INDEX_REFRACTION
-	READ(1,*)PHYTOPLANKTON_SPECTRAL_SLOPE
-	READ(1,*)SEDIMENT_SAMPLE_NUM
-	READ(1,*)SEDIMENT_SPECTRAL_SLOPE
-	READ(1,*)SEDIMENT_CONCENTRATION
-
-	READ(1,*)adg440_Case3
-	READ(1,*)bbp660_Case3
-	READ(1,*)Bp660_backscatteringfraction_Case3
-	READ(1,*)Sdg_Case3
-	READ(1,*)Sbp_Case3
-	READ(1,*)S_Bp_Case3
-ENDIF
-READ(1,*)NCOLINPUT
-READ(1,*)NQUADAINPUT
-READ(1,*)NQUADOINPUT
-READ(1,*)MAXMORDINPUT_SAVE
-READ(1,*)NTHETAOUT
-READ(1,*)NPHIOUT
-
-IF(OCEAN_CASE_SELECT>=0)THEN
-	READ(1,*)INTTMP
-	IF(INTTMP==0)THEN
-		CHLA_HOMOGENEITY=.FALSE.
-	ELSE
-		CHLA_HOMOGENEITY=.TRUE.
-	ENDIF
-
-	READ(1,*)INTTMP
-	IF(INTTMP==0)THEN
-	   OCEAN_RAMAN_FLAG=.FALSE.
-	ELSE
-	   OCEAN_RAMAN_FLAG=.TRUE.
-	ENDIF
-
-	READ(1,*)INTTMP
-	IF(INTTMP==0)THEN
-	   OCEAN_FCHLA_FLAG=.FALSE.
-	ELSE
-	   OCEAN_FCHLA_FLAG=.TRUE.
-	ENDIF
-
-	READ(1,*)INTTMP
-	IF(INTTMP==0)THEN
-	   OCEAN_FCDOM_FLAG=.FALSE.
-	ELSE
-	   OCEAN_FCDOM_FLAG=.TRUE.
-	ENDIF
-
-	READ(1,*)AP_SELECT
-ENDIF
-
-READ(1,*)INTTMP
-IF(INTTMP==0)THEN
-   MONOCHROMATIC_FLAG=.FALSE.
-ELSE
-   MONOCHROMATIC_FLAG=.TRUE.
-ENDIF
-
-
-READ(1,*)INTTMP
-IF(INTTMP==0)THEN
-   HYSPECTRAL_FLAG=.FALSE.
-ELSE
-   HYSPECTRAL_FLAG=.TRUE.
-ENDIF
-
-IF(OCEAN_CASE_SELECT>=0)THEN
-	READ(1,*)INTTMP
-	IF(INTTMP==0)THEN
-	   NPQ_FLAG=.FALSE.
-	ELSE
-	   NPQ_FLAG=.TRUE.
-	ENDIF
-
-	READ(1,*)INTTMP
-	IF(INTTMP==0)THEN
-	   OCEAN_PHMX_ONE=.FALSE. ! if true, only use one phase matrix for ocean waters
-	! However, single scattering abeldo change is still kept
-	ELSE
-	   OCEAN_PHMX_ONE=.TRUE.
-	ENDIF
-ENDIF
-
-READ(1,*)INTTMP
-IF(INTTMP==0)THEN
-  ATMOS_ZERO=.FALSE.
-ELSE
-  ATMOS_ZERO=.TRUE. ! NO ATMOSPHERE WILL BE PRESENT
-ENDIF
-
-IF(OCEAN_CASE_SELECT>=0)THEN
-	READ(1,*)INTTMP
-	IF(INTTMP==0)THEN
-		SUNGLINT_INPUT=.true.
-	ELSE
-		SUNGLINT_INPUT=.false. ! NO Sun glint WILL BE PRESENT
-	ENDIF
-ENDIF
-
-READ(1,*)INTTMP
-IF(INTTMP==0)THEN
-   GAS_ABS_FLAG=.FALSE. ! if .false. not gas absorption is included
-ELSE
-   GAS_ABS_FLAG=.TRUE.  ! if .true. gas absorption is included
-ENDIF
-
-READ(1,*)OZONE_COLUMN ! OZONE IN THE WHOLE COLUMN IN DOBSON UNIT
-READ(1,*)H2O_COLUMN   ! WATER VAPOR IN THE WHOLE COLUMN IN CENTIMETERS.
-READ(1,*)NO2_COLUMN   ! NO2 IN THE WHOLE COLUMN IN DOBSON UNIT
-READ(1,*)PRESSURE_SURFACE ! surface pressure in mb
-READ(1,*)WV_SEG_FLAG
-READ(1,*)AirSensor_Height
-READ(1,*)INTTMP
-	IF(INTTMP==1)THEN
-        SPHERICAL_SHELL_SINGLESCATTERING_CORRECTION=.true.
-		PSEUDO_SPHERICAL_SHELL=.TRUE.
-	ELSE
-        SPHERICAL_SHELL_SINGLESCATTERING_CORRECTION=.false.
-		PSEUDO_SPHERICAL_SHELL=.FALSE.
-	ENDIF
-
-READ(1,'(A)')aux_dir
-READ(1,'(A)')atmos_dir
-
-READ(1,'(A)')CFILE_AP    ! Atmosphere number density profile
-READ(1,'(A)')CFILE_AEROSOLS(1) ! AEROSOL PHASE MATRIX FILE
-READ(1,'(A)')CFILE_AEROSOLS(2) ! AEROSOL PHASE MATRIX FILE top layer
-
-IF(OCEAN_CASE_SELECT < 0) READ(1,'(A)')land_ref_spectra_filename  !land surface reflectance filename
-
-READ(1,'(A)')OUTFILE
-! Same optional direction-cosine convention and validation as monochromatic RTSOS.
-! Set the direction once, before all excitation and output-wavelength RTSOS calls.
+FWC_INPUT_PRESENT=.FALSE.
+FWC_INPUT=0.0D0
 WIND_VECTOR_PRESENT=.FALSE.
 WIND_X=0.0D0
 WIND_Y=0.0D0
-IF(OCEAN_CASE_SELECT>=0)THEN
-    DO
-        READ(1,'(A)',IOSTAT=WIND_IOSTAT)WIND_LINE
-        IF(IS_IOSTAT_END(WIND_IOSTAT))EXIT
-        IF(WIND_IOSTAT/=0)ERROR STOP 'Cannot read optional wind-direction line'
-        WIND_COMMENT_POS=SCAN(WIND_LINE,'#!')
-        IF(WIND_COMMENT_POS>0)WIND_LINE=WIND_LINE(:WIND_COMMENT_POS-1)
-        IF(VERIFY(WIND_LINE,' '//ACHAR(9))==0)CYCLE
-
-        WIND_X=IEEE_VALUE(0.0D0,IEEE_QUIET_NAN)
-        WIND_Y=WIND_X
-        READ(WIND_LINE,*,IOSTAT=WIND_IOSTAT)WIND_X,WIND_Y
-        IF(WIND_IOSTAT/=0)THEN
-            WIND_X=0.0D0
-            WIND_Y=0.0D0
-            WRITE(*,*)'Optional wind direction not found; using isotropic surface'
-            EXIT
-        ENDIF
-        IF(.NOT.IEEE_IS_FINITE(WIND_X) .OR. .NOT.IEEE_IS_FINITE(WIND_Y)) &
-            ERROR STOP 'Wind-direction components must be finite numbers'
-        WIND_DIRECTION_NORM=NORM2((/WIND_X,WIND_Y/))
-        IF(.NOT.IEEE_IS_FINITE(WIND_DIRECTION_NORM)) &
-            ERROR STOP 'Wind direction must have a finite magnitude'
-        IF(ABS(WIND_DIRECTION_NORM-1.0D0)>WIND_NORM_TOL)THEN
-            WRITE(*,'("WARNING: wind-vector norm=",ES16.8,"; expected 1 within ",ES10.2)') &
-                WIND_DIRECTION_NORM,WIND_NORM_TOL
-            WRITE(*,'("Ignoring WIND_X,WIND_Y=",2(1X,ES16.8),"; using isotropic Gaussian surface")') &
-                WIND_X,WIND_Y
-            WIND_X=0.0D0
-            WIND_Y=0.0D0
-            EXIT
-        ENDIF
-        WIND_X=WIND_X/WIND_DIRECTION_NORM
-        WIND_Y=WIND_Y/WIND_DIRECTION_NORM
-        WIND_VECTOR_PRESENT=.TRUE.
-        EXIT
-    ENDDO
+IF(IS_HDF5_INPUT(INFILE))THEN
+  CALL READ_PACE_HDF5(INFILE)
+ELSE
+  CALL READ_PACE_TEXT(INFILE)
 ENDIF
-CLOSE(1)
-
-IF(index(aux_dir,'#')>1) &
-  aux_dir=trim(aux_dir(1:index(aux_dir,'#')-1))
-IF(index(atmos_dir,'#')>1) &
-  atmos_dir=trim(atmos_dir(1:index(atmos_dir,'#')-1))
-IF(index(CFILE_AP,'#')>1) &
-   CFILE_AP=trim(CFILE_AP(1:index(CFILE_AP,'#')-1))
-DO INTTMP=1,NUMMIEUSE
-   IF(index(CFILE_AEROSOLS(INTTMP),'#')>1) &
-        CFILE_AEROSOLS(INTTMP)=trim(CFILE_AEROSOLS(INTTMP)(1:index(CFILE_AEROSOLS(INTTMP),'#')-1))
-ENDDO
-IF(index(OUTFILE,'#')>1) &
-   OUTFILE=trim(OUTFILE(1:index(OUTFILE,'#')-1))
 
 IF(OCEAN_CASE_SELECT<0) THEN
    IF(OCEAN_CASE_SELECT==-202) snow_brdf_path=trim(aux_dir)//'SnowBRDF_Data/brdfPaperMaterial/'
-   IF(index(land_ref_spectra_filename,'#')>1) &
-	  land_ref_spectra_filename=trim(land_ref_spectra_filename(1:index(land_ref_spectra_filename,'#')-1))
-   OPEN(unit=1,file=land_ref_spectra_filename,status='old')
-   READ(1,*)Land_HEADER
-   READ(1,*)nwv_land_ref
-   ALLOCATE(wavelength_land_ref(nwv_land_ref),fiso_input(nwv_land_ref),&
-			fvol_input(nwv_land_ref),fgeo_input(nwv_land_ref),Bpol_input(nwv_land_ref),&
-            nmbre_input(nwv_land_ref),nmbim_input(nwv_land_ref))
-   DO INTTMP=1,nwv_land_ref
-	  READ(1,*)wavelength_land_ref(INTTMP),fiso_input(INTTMP),&
-			   fvol_input(INTTMP),fgeo_input(INTTMP),Bpol_input(INTTMP),&
-               nmbre_input(INTTMP),nmbim_input(INTTMP)
-   ENDDO
-   CLOSE(1)
-
-!   IF(OCEAN_CASE_SELECT==-201)THEN ! TEMPORARY VALUE. MORE TBD
-!		pBRDFa_input=0.155d0
-!		pBRDFk_input=1.5d0
-!		pBRDFb_input=-0.5d0
-!        pBRDFe_input=0.0d0
-!   ENDIF
+   IF(.NOT.ALLOCATED(wavelength_land_ref))CALL READ_LAND_TEXT(land_ref_spectra_filename)
 
 ENDIF
 
@@ -1612,6 +1391,660 @@ IF(OCEAN_CASE_SELECT<0)DEALLOCATE(wavelength_land_ref,fiso_input,fvol_input, &
 CALL DEALL_SUNL
 CALL DEALLO_ATMOSPRF
 
+CONTAINS
+
+SUBROUTINE READ_PACE_TEXT(filename)
+! Preserve the heritage positional layout, comments and optional wind trailer.
+CHARACTER(LEN=*),INTENT(IN) :: filename
+CHARACTER(LEN=360) :: WIND_LINE
+INTEGER :: WIND_IOSTAT,WIND_COMMENT_POS
+DOUBLE PRECISION :: WIND_DIRECTION_NORM
+OPEN(unit=1,file=filename,status='old')
+
+READ(1,*)WNDSPD
+READ(1,*)THETA0
+READ(1,*)WV_PACE_REF
+READ(1,*)TAU_REF(1)
+READ(1,*)Height_Particle(1)
+READ(1,*)Height_Variance_Particle(1)
+READ(1,*)TAU_REF(2)
+READ(1,*)Height_Particle(2)
+READ(1,*)Height_Variance_Particle(2)
+READ(1,*)IAEROSOL
+READ(1,*)AeroFMF              ! user input value used only when iaerosol==-1
+READ(1,*)RH_simu
+
+READ(1,*)OCEAN_CASE_SELECT
+
+IF(OCEAN_CASE_SELECT>=0)THEN
+	READ(1,*)LBDO_LD
+	READ(1,*)WATER_DEPTH_MAX
+	READ(1,*)CHLa
+	READ(1,*)PHYTOPLANKTON_INDEX_REFRACTION
+	READ(1,*)PHYTOPLANKTON_SPECTRAL_SLOPE
+	READ(1,*)SEDIMENT_SAMPLE_NUM
+	READ(1,*)SEDIMENT_SPECTRAL_SLOPE
+	READ(1,*)SEDIMENT_CONCENTRATION
+
+	READ(1,*)adg440_Case3
+	READ(1,*)bbp660_Case3
+	READ(1,*)Bp660_backscatteringfraction_Case3
+	READ(1,*)Sdg_Case3
+	READ(1,*)Sbp_Case3
+	READ(1,*)S_Bp_Case3
+ENDIF
+READ(1,*)NCOLINPUT
+READ(1,*)NQUADAINPUT
+READ(1,*)NQUADOINPUT
+READ(1,*)MAXMORDINPUT_SAVE
+READ(1,*)NTHETAOUT
+READ(1,*)NPHIOUT
+
+IF(OCEAN_CASE_SELECT>=0)THEN
+	READ(1,*)INTTMP
+	IF(INTTMP==0)THEN
+		CHLA_HOMOGENEITY=.FALSE.
+	ELSE
+		CHLA_HOMOGENEITY=.TRUE.
+	ENDIF
+
+	READ(1,*)INTTMP
+	IF(INTTMP==0)THEN
+	   OCEAN_RAMAN_FLAG=.FALSE.
+	ELSE
+	   OCEAN_RAMAN_FLAG=.TRUE.
+	ENDIF
+
+	READ(1,*)INTTMP
+	IF(INTTMP==0)THEN
+	   OCEAN_FCHLA_FLAG=.FALSE.
+	ELSE
+	   OCEAN_FCHLA_FLAG=.TRUE.
+	ENDIF
+
+	READ(1,*)INTTMP
+	IF(INTTMP==0)THEN
+	   OCEAN_FCDOM_FLAG=.FALSE.
+	ELSE
+	   OCEAN_FCDOM_FLAG=.TRUE.
+	ENDIF
+
+	READ(1,*)AP_SELECT
+ENDIF
+
+READ(1,*)INTTMP
+IF(INTTMP==0)THEN
+   MONOCHROMATIC_FLAG=.FALSE.
+ELSE
+   MONOCHROMATIC_FLAG=.TRUE.
+ENDIF
+
+
+READ(1,*)INTTMP
+IF(INTTMP==0)THEN
+   HYSPECTRAL_FLAG=.FALSE.
+ELSE
+   HYSPECTRAL_FLAG=.TRUE.
+ENDIF
+
+IF(OCEAN_CASE_SELECT>=0)THEN
+	READ(1,*)INTTMP
+	IF(INTTMP==0)THEN
+	   NPQ_FLAG=.FALSE.
+	ELSE
+	   NPQ_FLAG=.TRUE.
+	ENDIF
+
+	READ(1,*)INTTMP
+	IF(INTTMP==0)THEN
+	   OCEAN_PHMX_ONE=.FALSE. ! if true, only use one phase matrix for ocean waters
+	! However, single scattering abeldo change is still kept
+	ELSE
+	   OCEAN_PHMX_ONE=.TRUE.
+	ENDIF
+ENDIF
+
+READ(1,*)INTTMP
+IF(INTTMP==0)THEN
+  ATMOS_ZERO=.FALSE.
+ELSE
+  ATMOS_ZERO=.TRUE. ! NO ATMOSPHERE WILL BE PRESENT
+ENDIF
+
+IF(OCEAN_CASE_SELECT>=0)THEN
+	READ(1,*)INTTMP
+	IF(INTTMP==0)THEN
+		SUNGLINT_INPUT=.true.
+	ELSE
+		SUNGLINT_INPUT=.false. ! NO Sun glint WILL BE PRESENT
+	ENDIF
+ENDIF
+
+READ(1,*)INTTMP
+IF(INTTMP==0)THEN
+   GAS_ABS_FLAG=.FALSE. ! if .false. not gas absorption is included
+ELSE
+   GAS_ABS_FLAG=.TRUE.  ! if .true. gas absorption is included
+ENDIF
+
+READ(1,*)OZONE_COLUMN ! OZONE IN THE WHOLE COLUMN IN DOBSON UNIT
+READ(1,*)H2O_COLUMN   ! WATER VAPOR IN THE WHOLE COLUMN IN CENTIMETERS.
+READ(1,*)NO2_COLUMN   ! NO2 IN THE WHOLE COLUMN IN DOBSON UNIT
+READ(1,*)PRESSURE_SURFACE ! surface pressure in mb
+READ(1,*)WV_SEG_FLAG
+READ(1,*)AirSensor_Height
+READ(1,*)INTTMP
+	IF(INTTMP==1)THEN
+        SPHERICAL_SHELL_SINGLESCATTERING_CORRECTION=.true.
+		PSEUDO_SPHERICAL_SHELL=.TRUE.
+	ELSE
+        SPHERICAL_SHELL_SINGLESCATTERING_CORRECTION=.false.
+		PSEUDO_SPHERICAL_SHELL=.FALSE.
+	ENDIF
+
+READ(1,'(A)')aux_dir
+READ(1,'(A)')atmos_dir
+
+READ(1,'(A)')CFILE_AP    ! Atmosphere number density profile
+READ(1,'(A)')CFILE_AEROSOLS(1) ! AEROSOL PHASE MATRIX FILE
+READ(1,'(A)')CFILE_AEROSOLS(2) ! AEROSOL PHASE MATRIX FILE top layer
+
+IF(OCEAN_CASE_SELECT < 0) READ(1,'(A)')land_ref_spectra_filename  !land surface reflectance filename
+
+READ(1,'(A)')OUTFILE
+! Same optional direction-cosine convention and validation as monochromatic RTSOS.
+! Set the direction once, before all excitation and output-wavelength RTSOS calls.
+WIND_VECTOR_PRESENT=.FALSE.
+WIND_X=0.0D0
+WIND_Y=0.0D0
+IF(OCEAN_CASE_SELECT>=0)THEN
+    DO
+        READ(1,'(A)',IOSTAT=WIND_IOSTAT)WIND_LINE
+        IF(IS_IOSTAT_END(WIND_IOSTAT))EXIT
+        IF(WIND_IOSTAT/=0)ERROR STOP 'Cannot read optional wind-direction line'
+        WIND_COMMENT_POS=SCAN(WIND_LINE,'#!')
+        IF(WIND_COMMENT_POS>0)WIND_LINE=WIND_LINE(:WIND_COMMENT_POS-1)
+        IF(VERIFY(WIND_LINE,' '//ACHAR(9))==0)CYCLE
+
+        WIND_X=IEEE_VALUE(0.0D0,IEEE_QUIET_NAN)
+        WIND_Y=WIND_X
+        READ(WIND_LINE,*,IOSTAT=WIND_IOSTAT)WIND_X,WIND_Y
+        IF(WIND_IOSTAT/=0)THEN
+            WIND_X=0.0D0
+            WIND_Y=0.0D0
+            WRITE(*,*)'Optional wind direction not found; using isotropic surface'
+            EXIT
+        ENDIF
+        IF(.NOT.IEEE_IS_FINITE(WIND_X) .OR. .NOT.IEEE_IS_FINITE(WIND_Y)) &
+            ERROR STOP 'Wind-direction components must be finite numbers'
+        WIND_DIRECTION_NORM=NORM2((/WIND_X,WIND_Y/))
+        IF(.NOT.IEEE_IS_FINITE(WIND_DIRECTION_NORM)) &
+            ERROR STOP 'Wind direction must have a finite magnitude'
+        IF(ABS(WIND_DIRECTION_NORM-1.0D0)>WIND_NORM_TOL)THEN
+            WRITE(*,'("WARNING: wind-vector norm=",ES16.8,"; expected 1 within ",ES10.2)') &
+                WIND_DIRECTION_NORM,WIND_NORM_TOL
+            WRITE(*,'("Ignoring WIND_X,WIND_Y=",2(1X,ES16.8),"; using isotropic Gaussian surface")') &
+                WIND_X,WIND_Y
+            WIND_X=0.0D0
+            WIND_Y=0.0D0
+            EXIT
+        ENDIF
+        WIND_X=WIND_X/WIND_DIRECTION_NORM
+        WIND_Y=WIND_Y/WIND_DIRECTION_NORM
+        WIND_VECTOR_PRESENT=.TRUE.
+        EXIT
+    ENDDO
+ENDIF
+CLOSE(1)
+
+IF(index(aux_dir,'#')>1) &
+  aux_dir=trim(aux_dir(1:index(aux_dir,'#')-1))
+IF(index(atmos_dir,'#')>1) &
+  atmos_dir=trim(atmos_dir(1:index(atmos_dir,'#')-1))
+IF(index(CFILE_AP,'#')>1) &
+   CFILE_AP=trim(CFILE_AP(1:index(CFILE_AP,'#')-1))
+DO INTTMP=1,NUMMIEUSE
+   IF(index(CFILE_AEROSOLS(INTTMP),'#')>1) &
+        CFILE_AEROSOLS(INTTMP)=trim(CFILE_AEROSOLS(INTTMP)(1:index(CFILE_AEROSOLS(INTTMP),'#')-1))
+ENDDO
+IF(index(OUTFILE,'#')>1) &
+   OUTFILE=trim(OUTFILE(1:index(OUTFILE,'#')-1))
+IF(OCEAN_CASE_SELECT<0 .AND. index(land_ref_spectra_filename,'#')>1) &
+  land_ref_spectra_filename=trim(land_ref_spectra_filename(1:index(land_ref_spectra_filename,'#')-1))
+END SUBROUTINE READ_PACE_TEXT
+
+SUBROUTINE READ_LAND_TEXT(filename)
+! Compatibility path for heritage text inputs and filename-based HDF5 inputs.
+CHARACTER(LEN=*),INTENT(IN) :: filename
+CHARACTER(LEN=360) :: header
+INTEGER :: unit,err,k
+OPEN(NEWUNIT=unit,file=filename,status='old',action='read',IOSTAT=err)
+IF(err/=0)CALL INPUT_ERROR('Cannot open land spectrum: '//TRIM(filename))
+READ(unit,'(A)',IOSTAT=err)header
+IF(err/=0)CALL INPUT_ERROR('Cannot read land spectrum header: '//TRIM(filename))
+READ(unit,*,IOSTAT=err)nwv_land_ref
+IF(err/=0)CALL INPUT_ERROR('Cannot read land spectrum row count: '//TRIM(filename))
+IF(nwv_land_ref<2)CALL INPUT_ERROR('Land spectrum requires at least two wavelengths')
+ALLOCATE(wavelength_land_ref(nwv_land_ref),fiso_input(nwv_land_ref), &
+    fvol_input(nwv_land_ref),fgeo_input(nwv_land_ref),Bpol_input(nwv_land_ref), &
+    nmbre_input(nwv_land_ref),nmbim_input(nwv_land_ref))
+DO k=1,nwv_land_ref
+  READ(unit,*,IOSTAT=err)wavelength_land_ref(k),fiso_input(k),fvol_input(k), &
+      fgeo_input(k),Bpol_input(k),nmbre_input(k),nmbim_input(k)
+  IF(err/=0)CALL INPUT_ERROR('Cannot read seven-column land spectrum: '//TRIM(filename))
+ENDDO
+CLOSE(unit)
+CALL VALIDATE_LAND_SPECTRUM
+END SUBROUTINE READ_LAND_TEXT
+
+SUBROUTINE READ_LAND_HDF5(file)
+INTEGER(HID_T),INTENT(IN) :: file
+CHARACTER(LEN=24),PARAMETER :: names(7)=[CHARACTER(LEN=24) :: &
+    'land_wavelength_nm','land_fiso','land_fvol','land_fgeo','land_Bpol', &
+    'land_n_real','land_n_imag']
+INTEGER :: k
+LOGICAL :: embedded
+embedded=.FALSE.
+DO k=1,SIZE(names)
+  IF(H5_HAS(file,TRIM(names(k))))embedded=.TRUE.
+ENDDO
+IF(embedded)THEN
+  CALL H5_READ_VECTOR(file,'land_wavelength_nm',wavelength_land_ref)
+  CALL H5_READ_VECTOR(file,'land_fiso',fiso_input)
+  CALL H5_READ_VECTOR(file,'land_fvol',fvol_input)
+  CALL H5_READ_VECTOR(file,'land_fgeo',fgeo_input)
+  CALL H5_READ_VECTOR(file,'land_Bpol',Bpol_input)
+  CALL H5_READ_VECTOR(file,'land_n_real',nmbre_input)
+  CALL H5_READ_VECTOR(file,'land_n_imag',nmbim_input)
+  nwv_land_ref=SIZE(wavelength_land_ref)
+  CALL VALIDATE_LAND_SPECTRUM
+ELSE
+  IF(.NOT.H5_HAS(file,'land_ref_spectra_filename')) &
+      CALL INPUT_ERROR('Land case requires embedded spectral arrays or land_ref_spectra_filename')
+  CALL H5_READ_STRING(file,'land_ref_spectra_filename',land_ref_spectra_filename)
+ENDIF
+END SUBROUTINE READ_LAND_HDF5
+
+SUBROUTINE VALIDATE_LAND_SPECTRUM
+INTEGER :: n
+n=nwv_land_ref
+IF(n<2)CALL INPUT_ERROR('Land spectrum requires at least two wavelengths')
+IF(SIZE(fiso_input)/=n .OR. SIZE(fvol_input)/=n .OR. SIZE(fgeo_input)/=n .OR. &
+    SIZE(Bpol_input)/=n .OR. SIZE(nmbre_input)/=n .OR. SIZE(nmbim_input)/=n) &
+    CALL INPUT_ERROR('All land spectral arrays must have the same length')
+IF(.NOT.ALL(IEEE_IS_FINITE(wavelength_land_ref)) .OR. &
+    .NOT.ALL(IEEE_IS_FINITE(fiso_input)) .OR. .NOT.ALL(IEEE_IS_FINITE(fvol_input)) .OR. &
+    .NOT.ALL(IEEE_IS_FINITE(fgeo_input)) .OR. .NOT.ALL(IEEE_IS_FINITE(Bpol_input)) .OR. &
+    .NOT.ALL(IEEE_IS_FINITE(nmbre_input)) .OR. .NOT.ALL(IEEE_IS_FINITE(nmbim_input))) &
+    CALL INPUT_ERROR('Land spectrum must contain only finite values')
+IF(ANY(wavelength_land_ref<=0.0D0)) &
+    CALL INPUT_ERROR('land_wavelength_nm must be positive and strictly monotonic')
+IF(.NOT.(ALL(wavelength_land_ref(2:)>wavelength_land_ref(:n-1)) .OR. &
+    ALL(wavelength_land_ref(2:)<wavelength_land_ref(:n-1)))) &
+    CALL INPUT_ERROR('land_wavelength_nm must be positive and strictly monotonic')
+END SUBROUTINE VALIDATE_LAND_SPECTRUM
+
+SUBROUTINE H5_READ_VECTOR(file,name,values)
+INTEGER(HID_T),INTENT(IN) :: file
+CHARACTER(LEN=*),INTENT(IN) :: name
+DOUBLE PRECISION,ALLOCATABLE,INTENT(OUT) :: values(:)
+INTEGER(HID_T) :: dset,space,dtype
+INTEGER(HSIZE_T) :: dims(1),maxdims(1)
+INTEGER :: err,rank,kind
+IF(.NOT.H5_HAS(file,name))CALL INPUT_ERROR('Missing embedded land spectrum dataset: '//name)
+CALL h5dopen_f(file,name,dset,err)
+CALL CHECK_HDF5(err,'open spectral input',name)
+CALL h5dget_space_f(dset,space,err)
+CALL CHECK_HDF5(err,'get spectral dataspace',name)
+CALL h5sget_simple_extent_ndims_f(space,rank,err)
+CALL CHECK_HDF5(err,'get spectral rank',name)
+IF(rank/=1)CALL INPUT_ERROR('Expected a one-dimensional spectral array: '//name)
+CALL h5sget_simple_extent_dims_f(space,dims,maxdims,err)
+CALL CHECK_HDF5(err,'get spectral dimensions',name)
+IF(dims(1)<2 .OR. dims(1)>INT(HUGE(1),HSIZE_T)) &
+    CALL INPUT_ERROR('Spectral array requires at least two values: '//name)
+CALL h5dget_type_f(dset,dtype,err)
+CALL CHECK_HDF5(err,'get spectral datatype',name)
+CALL h5tget_class_f(dtype,kind,err)
+CALL CHECK_HDF5(err,'get spectral datatype class',name)
+IF(kind/=H5T_FLOAT_F .AND. kind/=H5T_INTEGER_F) &
+    CALL INPUT_ERROR('Expected a numeric spectral array: '//name)
+ALLOCATE(values(INT(dims(1))))
+CALL h5dread_f(dset,H5T_NATIVE_DOUBLE,values,dims,err)
+CALL CHECK_HDF5(err,'read spectral input',name)
+IF(.NOT.ALL(IEEE_IS_FINITE(values)))CALL INPUT_ERROR('Expected finite spectral values: '//name)
+CALL h5tclose_f(dtype,err)
+CALL CHECK_HDF5(err,'close spectral datatype',name)
+CALL h5sclose_f(space,err)
+CALL CHECK_HDF5(err,'close spectral dataspace',name)
+CALL h5dclose_f(dset,err)
+CALL CHECK_HDF5(err,'close spectral dataset',name)
+END SUBROUTINE H5_READ_VECTOR
+
+SUBROUTINE READ_PACE_HDF5(filename)
+CHARACTER(LEN=*),INTENT(IN) :: filename
+INTEGER(HID_T) :: file
+INTEGER :: err,version,dot
+DOUBLE PRECISION :: direction,wind_direction_norm,direction_x,direction_y
+LOGICAL :: have_x,have_y
+CALL h5open_f(err)
+CALL CHECK_HDF5(err,'initialize HDF5',filename)
+CALL h5fopen_f(filename,H5F_ACC_RDONLY_F,file,err)
+CALL CHECK_HDF5(err,'open PACE input',filename)
+IF(H5_HAS(file,'Input_Format_Version'))THEN
+  CALL H5_READ_INT(file,'Input_Format_Version',version)
+  IF(version<1 .OR. version>3)CALL INPUT_ERROR('Unsupported Input_Format_Version')
+ENDIF
+CALL H5_READ_REAL(file,'Wind_Speed',WNDSPD)
+CALL H5_READ_REAL(file,'Solar_Zenith_Angle',THETA0)
+CALL H5_READ_REAL(file,'wv_pace_ref',WV_PACE_REF)
+CALL H5_READ_REAL(file,'tau_ref_hi',TAU_REF(1))
+CALL H5_READ_REAL(file,'height_particle_hi',Height_Particle(1))
+CALL H5_READ_REAL(file,'height_particle_variance_hi',Height_Variance_Particle(1))
+CALL H5_READ_REAL(file,'tau_ref_low',TAU_REF(2))
+CALL H5_READ_REAL(file,'height_particle_low',Height_Particle(2))
+CALL H5_READ_REAL(file,'height_particle_variance_low',Height_Variance_Particle(2))
+CALL H5_READ_INT(file,'Aerosol_Model',IAEROSOL)
+CALL H5_READ_REAL(file,'Aerosol_FMF',AeroFMF)
+CALL H5_READ_REAL(file,'Relative_Humidity',RH_simu)
+CALL H5_READ_INT(file,'OCEAN_CASE_SELECT',OCEAN_CASE_SELECT)
+IF(OCEAN_CASE_SELECT>=0)THEN
+CALL H5_READ_REAL(file,'albedo_ground',LBDO_LD)
+CALL H5_READ_REAL(file,'water_depth_max',WATER_DEPTH_MAX)
+CALL H5_READ_REAL(file,'chla',CHLa)
+CALL H5_READ_REAL(file,'phytoplankton_index_refraction',PHYTOPLANKTON_INDEX_REFRACTION)
+CALL H5_READ_REAL(file,'phytoplankton_spectral_slope',PHYTOPLANKTON_SPECTRAL_SLOPE)
+CALL H5_READ_INT(file,'sediment_sample_num',SEDIMENT_SAMPLE_NUM)
+CALL H5_READ_REAL(file,'sediment_spectral_slope',SEDIMENT_SPECTRAL_SLOPE)
+CALL H5_READ_REAL(file,'sediment_concentration',SEDIMENT_CONCENTRATION)
+CALL H5_READ_REAL(file,'adg440',adg440_Case3)
+CALL H5_READ_REAL(file,'bbp660_BackscatterCoeff',bbp660_Case3)
+CALL H5_READ_REAL(file,'Bp660_BackscatterFraction',Bp660_backscatteringfraction_Case3)
+CALL H5_READ_REAL(file,'Sdg',Sdg_Case3)
+CALL H5_READ_REAL(file,'Sbp',Sbp_Case3)
+CALL H5_READ_REAL(file,'S_Bp',S_Bp_Case3)
+ENDIF
+CALL H5_READ_INT(file,'ncolinput',NCOLINPUT)
+CALL H5_READ_INT(file,'nquadainput',NQUADAINPUT)
+CALL H5_READ_INT(file,'nquadoinput',NQUADOINPUT)
+CALL H5_READ_INT(file,'MAXMORDINPUT',MAXMORDINPUT_SAVE)
+CALL H5_READ_INT(file,'NTHETAV',NTHETAOUT)
+CALL H5_READ_INT(file,'NPHIV',NPHIOUT)
+IF(OCEAN_CASE_SELECT>=0)THEN
+CALL H5_READ_FLAG(file,'CHLA_HOMOGENEITY',CHLA_HOMOGENEITY)
+CALL H5_READ_FLAG(file,'OCEAN_RAMAN_FLAG',OCEAN_RAMAN_FLAG)
+CALL H5_READ_FLAG(file,'OCEAN_FCHLA_FLAG',OCEAN_FCHLA_FLAG)
+CALL H5_READ_FLAG(file,'OCEAN_FCDOM_FLAG',OCEAN_FCDOM_FLAG)
+CALL H5_READ_INT(file,'ap_select',AP_SELECT)
+ENDIF
+CALL H5_READ_FLAG(file,'MONOCHROMATIC_FLAG',MONOCHROMATIC_FLAG)
+CALL H5_READ_FLAG(file,'hyspectral_flag',HYSPECTRAL_FLAG)
+IF(OCEAN_CASE_SELECT>=0)THEN
+CALL H5_READ_FLAG(file,'NonPhotochemicalQuenching_FLAG',NPQ_FLAG)
+CALL H5_READ_FLAG(file,'OCEAN_PHMX_ONE',OCEAN_PHMX_ONE)
+ENDIF
+CALL H5_READ_FLAG(file,'ATMOS_ZERO',ATMOS_ZERO)
+IF(OCEAN_CASE_SELECT>=0)THEN
+CALL H5_READ_INT(file,'SUN_GLINT_FLAG',INTTMP)
+IF(INTTMP/=0 .AND. INTTMP/=1)CALL INPUT_ERROR('SUN_GLINT_FLAG must be 0 or 1')
+SUNGLINT_INPUT=INTTMP==0
+ENDIF
+CALL H5_READ_FLAG(file,'gas_abs_flag',GAS_ABS_FLAG)
+CALL H5_READ_REAL(file,'OZONE_COLUMN_DobsonUnit',OZONE_COLUMN)
+CALL H5_READ_REAL(file,'H2O_COLUMN',H2O_COLUMN)
+CALL H5_READ_REAL(file,'NO2_COLUMN_DobsonUnit',NO2_COLUMN)
+CALL H5_READ_REAL(file,'Pressure_Surface_mb',PRESSURE_SURFACE)
+CALL H5_READ_INT(file,'WAVEBAND_SEG_FLAG',WV_SEG_FLAG)
+CALL H5_READ_REAL(file,'AirSensor_Height',AirSensor_Height)
+CALL H5_READ_FLAG(file,'pss_flag',PSEUDO_SPHERICAL_SHELL)
+CALL H5_READ_STRING(file,'Aux_Dir',aux_dir)
+CALL H5_READ_STRING(file,'Atmos_Dir',atmos_dir)
+CALL H5_READ_STRING(file,'CFILE_AP',CFILE_AP)
+CALL H5_READ_STRING(file,'Aerosol_Phasematrix_File_Hi',CFILE_AEROSOLS(1))
+CALL H5_READ_STRING(file,'Aerosol_Phasematrix_File_Low',CFILE_AEROSOLS(2))
+IF(OCEAN_CASE_SELECT<0)THEN
+CALL READ_LAND_HDF5(file)
+ENDIF
+IF(H5_HAS(file,'OUTFILE'))THEN
+  CALL H5_READ_STRING(file,'OUTFILE',OUTFILE)
+ELSE
+  ! A scalar wrapper input can also be run directly without an output override.
+  dot=SCAN(TRIM(filename),'.',BACK=.TRUE.)
+  IF(dot<2)dot=LEN_TRIM(filename)+1
+  IF(dot-1+8>LEN(OUTFILE))CALL INPUT_ERROR('Default output filename is too long')
+  OUTFILE=filename(:dot-1)//'.outfile'
+ENDIF
+
+SPHERICAL_SHELL_SINGLESCATTERING_CORRECTION=PSEUDO_SPHERICAL_SHELL
+IF(NCOLINPUT<1 .OR. NQUADAINPUT<1 .OR. NQUADOINPUT<1 .OR. &
+    NTHETAOUT<1 .OR. NPHIOUT<1)CALL INPUT_ERROR('Quadrature and angular counts must be positive')
+IF(WNDSPD<0.0D0)CALL INPUT_ERROR('Wind_Speed must be nonnegative')
+IF(H5_HAS(file,'Use_User_Whitecap_Fraction')) &
+  CALL H5_READ_FLAG(file,'Use_User_Whitecap_Fraction',FWC_INPUT_PRESENT)
+IF(FWC_INPUT_PRESENT)THEN
+  IF(OCEAN_CASE_SELECT<0)CALL INPUT_ERROR('Whitecap override requires an ocean case')
+  CALL H5_READ_REAL(file,'Whitecap_Fraction',FWC_INPUT)
+  IF(FWC_INPUT<0.0D0 .OR. FWC_INPUT>1.0D0) &
+    CALL INPUT_ERROR('Whitecap_Fraction must be between 0 and 1')
+ENDIF
+have_x=H5_HAS(file,'Wind_X')
+have_y=H5_HAS(file,'Wind_Y')
+IF(have_x .NEQV. have_y)CALL INPUT_ERROR('Supply both Wind_X and Wind_Y')
+IF(have_x .AND. OCEAN_CASE_SELECT>=0)THEN
+  CALL H5_READ_REAL(file,'Wind_X',WIND_X)
+  CALL H5_READ_REAL(file,'Wind_Y',WIND_Y)
+  WIND_DIRECTION_NORM=NORM2((/WIND_X,WIND_Y/))
+  IF(.NOT.IEEE_IS_FINITE(WIND_DIRECTION_NORM))CALL INPUT_ERROR('Wind vector must be finite')
+  IF(ABS(WIND_DIRECTION_NORM-1.0D0)>WIND_NORM_TOL) &
+    CALL INPUT_ERROR('Wind_X and Wind_Y must have unit norm within 1e-6')
+  WIND_X=WIND_X/WIND_DIRECTION_NORM
+  WIND_Y=WIND_Y/WIND_DIRECTION_NORM
+  WIND_VECTOR_PRESENT=.TRUE.
+ENDIF
+! Canonical wrapper direction. The original component pair remains an alias.
+IF(OCEAN_CASE_SELECT>=0 .AND. H5_HAS(file,'Wind_Direction'))THEN
+  CALL H5_READ_REAL(file,'Wind_Direction',direction,allow_nan=.TRUE.)
+  IF(.NOT.IEEE_IS_NAN(direction))THEN
+    direction=MODULO(direction,360.0D0)*FACTOR
+    direction_x=COS(direction)
+    direction_y=SIN(direction)
+    IF(WIND_VECTOR_PRESENT)THEN
+      IF(NORM2((/WIND_X-direction_x,WIND_Y-direction_y/))>WIND_NORM_TOL) &
+        CALL INPUT_ERROR('Wind_Direction conflicts with Wind_X/Wind_Y')
+    ENDIF
+    WIND_X=direction_x
+    WIND_Y=direction_y
+    WIND_VECTOR_PRESENT=.TRUE.
+  ENDIF
+ENDIF
+CALL h5fclose_f(file,err)
+CALL CHECK_HDF5(err,'close PACE input',filename)
+CALL h5close_f(err)
+CALL CHECK_HDF5(err,'close HDF5 input interface',filename)
+END SUBROUTINE READ_PACE_HDF5
+
+LOGICAL FUNCTION IS_HDF5_INPUT(filename)
+CHARACTER(LEN=*),INTENT(IN) :: filename
+CHARACTER(LEN=LEN(filename)) :: lower
+INTEGER :: k,dot,code
+lower=TRIM(filename)
+DO k=1,LEN_TRIM(lower)
+  code=IACHAR(lower(k:k))
+  IF(code>=IACHAR('A') .AND. code<=IACHAR('Z'))lower(k:k)=ACHAR(code+32)
+ENDDO
+dot=SCAN(TRIM(lower),'.',BACK=.TRUE.)
+IS_HDF5_INPUT=.FALSE.
+IF(dot==0)RETURN
+SELECT CASE(TRIM(lower(dot:)))
+CASE('.h5','.hdf5','.hdf','.nc')
+  IS_HDF5_INPUT=.TRUE.
+END SELECT
+END FUNCTION IS_HDF5_INPUT
+
+SUBROUTINE INPUT_ERROR(message)
+CHARACTER(LEN=*),INTENT(IN) :: message
+WRITE(*,'(A)')'PACE INPUT ERROR: '//TRIM(message)
+ERROR STOP 1
+END SUBROUTINE INPUT_ERROR
+
+LOGICAL FUNCTION H5_HAS(file,name)
+INTEGER(HID_T),INTENT(IN) :: file
+CHARACTER(LEN=*),INTENT(IN) :: name
+INTEGER :: err
+CALL h5lexists_f(file,name,H5_HAS,err)
+CALL CHECK_HDF5(err,'check input dataset',name)
+END FUNCTION H5_HAS
+
+SUBROUTINE H5_OPEN_SCALAR(file,name,dset,dtype)
+INTEGER(HID_T),INTENT(IN) :: file
+CHARACTER(LEN=*),INTENT(IN) :: name
+INTEGER(HID_T),INTENT(OUT) :: dset,dtype
+INTEGER(HID_T) :: space
+INTEGER(HSIZE_T) :: count
+INTEGER :: err
+IF(.NOT.H5_HAS(file,name))CALL INPUT_ERROR('Missing required dataset: '//name)
+CALL h5dopen_f(file,name,dset,err)
+CALL CHECK_HDF5(err,'open input dataset',name)
+CALL h5dget_space_f(dset,space,err)
+CALL CHECK_HDF5(err,'get input dataspace',name)
+CALL h5sget_simple_extent_npoints_f(space,count,err)
+CALL CHECK_HDF5(err,'get input element count',name)
+IF(count/=1)CALL INPUT_ERROR('Expected one scalar value: '//name//'; use the Python wrapper for parameter sweeps')
+CALL h5sclose_f(space,err)
+CALL CHECK_HDF5(err,'close input dataspace',name)
+CALL h5dget_type_f(dset,dtype,err)
+CALL CHECK_HDF5(err,'get input datatype',name)
+END SUBROUTINE H5_OPEN_SCALAR
+
+SUBROUTINE H5_READ_REAL(file,name,value,allow_nan)
+INTEGER(HID_T),INTENT(IN) :: file
+CHARACTER(LEN=*),INTENT(IN) :: name
+DOUBLE PRECISION,INTENT(OUT) :: value
+LOGICAL,OPTIONAL,INTENT(IN) :: allow_nan
+INTEGER(HID_T) :: dset,dtype
+INTEGER(HSIZE_T) :: dims(1)
+INTEGER :: err,kind
+CALL H5_OPEN_SCALAR(file,name,dset,dtype)
+CALL h5tget_class_f(dtype,kind,err)
+CALL CHECK_HDF5(err,'get numeric datatype class',name)
+IF(kind/=H5T_INTEGER_F .AND. kind/=H5T_FLOAT_F .AND. kind/=H5T_ENUM_F) &
+  CALL INPUT_ERROR('Expected a numeric scalar: '//name)
+dims=1
+CALL h5dread_f(dset,H5T_NATIVE_DOUBLE,value,dims,err)
+CALL CHECK_HDF5(err,'read numeric input',name)
+CALL h5tclose_f(dtype,err)
+CALL CHECK_HDF5(err,'close input datatype',name)
+CALL h5dclose_f(dset,err)
+CALL CHECK_HDF5(err,'close input dataset',name)
+IF(.NOT.IEEE_IS_FINITE(value))THEN
+  IF(PRESENT(allow_nan))THEN
+    IF(allow_nan .AND. IEEE_IS_NAN(value))RETURN
+  ENDIF
+  CALL INPUT_ERROR('Expected a finite value: '//name)
+ENDIF
+END SUBROUTINE H5_READ_REAL
+
+SUBROUTINE H5_READ_INT(file,name,value)
+INTEGER(HID_T),INTENT(IN) :: file
+CHARACTER(LEN=*),INTENT(IN) :: name
+INTEGER,INTENT(OUT) :: value
+DOUBLE PRECISION :: number
+CALL H5_READ_REAL(file,name,number)
+IF(ABS(number)>DBLE(HUGE(value)))CALL INPUT_ERROR('Integer out of range: '//name)
+IF(number/=ANINT(number))CALL INPUT_ERROR('Expected an integer value: '//name)
+value=INT(number)
+END SUBROUTINE H5_READ_INT
+
+SUBROUTINE H5_READ_FLAG(file,name,value)
+INTEGER(HID_T),INTENT(IN) :: file
+CHARACTER(LEN=*),INTENT(IN) :: name
+LOGICAL,INTENT(OUT) :: value
+INTEGER :: flag
+CALL H5_READ_INT(file,name,flag)
+IF(flag/=0 .AND. flag/=1)CALL INPUT_ERROR('Flag must be 0 or 1: '//name)
+value=flag==1
+END SUBROUTINE H5_READ_FLAG
+
+SUBROUTINE H5_READ_STRING(file,name,value)
+USE,INTRINSIC :: ISO_C_BINDING, ONLY : C_PTR,C_NULL_PTR,C_CHAR,C_INT,C_SIZE_T, &
+    C_LOC,C_F_POINTER,C_ASSOCIATED
+INTEGER(HID_T),INTENT(IN) :: file
+CHARACTER(LEN=*),INTENT(IN) :: name
+CHARACTER(LEN=*),INTENT(OUT) :: value
+INTEGER(HID_T) :: dset,dtype,mtype
+INTEGER(HSIZE_T) :: dims(1)
+INTEGER(SIZE_T) :: size
+INTEGER(C_SIZE_T) :: length
+INTEGER :: err,kind,k,charset
+LOGICAL :: variable
+TYPE(C_PTR),TARGET :: buffer
+CHARACTER(KIND=C_CHAR),POINTER :: bytes(:)
+INTERFACE
+  INTEGER(C_INT) FUNCTION C_H5DREAD(dset,memtype,memspace,filespace,plist,buffer) BIND(C,NAME='H5Dread')
+    IMPORT :: C_INT,HID_T,C_PTR
+    INTEGER(HID_T),VALUE :: dset,memtype,memspace,filespace,plist
+    TYPE(C_PTR),VALUE :: buffer
+  END FUNCTION C_H5DREAD
+  INTEGER(C_SIZE_T) FUNCTION C_STRLEN(buffer) BIND(C,NAME='strlen')
+    IMPORT :: C_SIZE_T,C_PTR
+    TYPE(C_PTR),VALUE :: buffer
+  END FUNCTION C_STRLEN
+  INTEGER(C_INT) FUNCTION C_H5FREE(buffer) BIND(C,NAME='H5free_memory')
+    IMPORT :: C_INT,C_PTR
+    TYPE(C_PTR),VALUE :: buffer
+  END FUNCTION C_H5FREE
+END INTERFACE
+CALL H5_OPEN_SCALAR(file,name,dset,dtype)
+CALL h5tget_class_f(dtype,kind,err)
+CALL CHECK_HDF5(err,'get string datatype class',name)
+IF(kind/=H5T_STRING_F)CALL INPUT_ERROR('Expected a string: '//name)
+CALL h5tis_variable_str_f(dtype,variable,err)
+CALL CHECK_HDF5(err,'check variable string datatype',name)
+value=' '
+IF(variable)THEN
+  ! h5py's default Python strings are variable-length UTF-8. HDF5 returns
+  ! one allocated C string for this scalar; release it with H5free_memory.
+  buffer=C_NULL_PTR
+  err=C_H5DREAD(dset,dtype,H5S_ALL_F,H5S_ALL_F,H5P_DEFAULT_F,C_LOC(buffer))
+  CALL CHECK_HDF5(err,'read variable string',name)
+  IF(C_ASSOCIATED(buffer))THEN
+    length=C_STRLEN(buffer)
+    IF(length>LEN(value))CALL INPUT_ERROR('String is too long: '//name)
+    IF(length>0)THEN
+      CALL C_F_POINTER(buffer,bytes,(/INT(length)/))
+      DO k=1,INT(length)
+        value(k:k)=bytes(k)
+      ENDDO
+    ENDIF
+    err=C_H5FREE(buffer)
+    CALL CHECK_HDF5(err,'free variable string',name)
+  ENDIF
+ELSE
+  CALL h5tget_size_f(dtype,size,err)
+  CALL CHECK_HDF5(err,'get fixed string length',name)
+  IF(size>LEN(value))CALL INPUT_ERROR('String is too long: '//name)
+  CALL h5tcopy_f(H5T_FORTRAN_S1,mtype,err)
+  CALL CHECK_HDF5(err,'create string memory datatype',name)
+  CALL h5tset_size_f(mtype,INT(LEN(value),SIZE_T),err)
+  CALL CHECK_HDF5(err,'set string buffer length',name)
+  CALL h5tget_cset_f(dtype,charset,err)
+  CALL CHECK_HDF5(err,'get string character set',name)
+  CALL h5tset_cset_f(mtype,charset,err)
+  CALL CHECK_HDF5(err,'set string character set',name)
+  dims=1
+  CALL h5dread_f(dset,mtype,value,dims,err)
+  CALL CHECK_HDF5(err,'read fixed string',name)
+  CALL h5tclose_f(mtype,err)
+  CALL CHECK_HDF5(err,'close string memory datatype',name)
+ENDIF
+k=INDEX(value,ACHAR(0))
+IF(k>0)value(k:)=' '
+CALL h5tclose_f(dtype,err)
+CALL CHECK_HDF5(err,'close string datatype',name)
+CALL h5dclose_f(dset,err)
+CALL CHECK_HDF5(err,'close string input dataset',name)
+END SUBROUTINE H5_READ_STRING
+
 ENDPROGRAM SOSINT
 
 SUBROUTINE  STOKESOUT(CFILE1,IAEROSOL,MU_IN,NTHETAOUT,NPHIOUT,PHIOUT,MUOUT,NWV_BAND_CAL,&
@@ -1630,7 +2063,8 @@ USE SAVE_OCEAN_MOD,only:WATER_DEPTH,NWATER_DEPTH,IPAR_SCALAR,DIIRAD_SCALAR_AGD,&
                         CHLA_VERTICAL_PROFILE,QUANTUM_YIELD_CHLA_PROFILE
 USE FLUORESCENCEDATA
 USE MIE_PHMX_PACE,ONLY : BBFRAC_Plankton_BAND,BBFRAC_Mineral_BAND,PHMX_Init_Flag
-USE RTUTILITY, ONLY : WIND_VECTOR_PRESENT,WIND_X,WIND_Y,FLATO,I_SURFACE_ROUGHNESS_PARA, &
+USE RTUTILITY, ONLY : FWC_INPUT_PRESENT,FWC_INPUT,FWC,WCFLG, &
+                     WIND_VECTOR_PRESENT,WIND_X,WIND_Y,FLATO,I_SURFACE_ROUGHNESS_PARA, &
                      RT_WIND_SPEED => WNDSPD
 USE HDF5
 USE H5DS
@@ -2141,6 +2575,14 @@ ENDIF
 CALL write_scalar_real(file, 'Relative_Humidity',real(RH_simu))
 CALL write_scalar_real(file, 'Wind_Speed',real(WNDSPD))
 
+CALL write_scalar_int(file,'Use_User_Whitecap_Fraction',MERGE(1,0,FWC_INPUT_PRESENT))
+IF(FWC_INPUT_PRESENT)CALL write_scalar_real(file,'Whitecap_Fraction_Input',REAL(FWC_INPUT))
+CALL write_scalar_real(file,'Whitecap_Fraction_Used',REAL(FWC))
+CALL write_string_attribute(file,'Whitecap_Fraction_Used','description', &
+    'Dimensionless surface coverage; prescribed when Use_User_Whitecap_Fraction=1, otherwise wind-derived')
+CALL write_string_attribute(file,'Whitecap_Fraction_Used','reflectance_model', &
+    'WHITECAP_REFLECTANCE(WAVELENGTH_MICRON)')
+
 ! Record the direct-radiance and multiple-scattering surface models separately.
 ! Match RADACMDRCT/RADOCMDRCT's 1e-6 m/s direct-beam threshold, using the
 ! core's actual wind speed. FLATO still selects the multiple-scattering model.
@@ -2159,6 +2601,7 @@ IF(OCEAN_CASE_SELECT>=0)THEN
     ENDIF
     MS_SURFACE_MODEL=MERGE(0,1,FLATO)
     IF(WIND_SURFACE_MODEL==2 .AND. SUNGLINT_INPUT)WIND_DIRECTION_ACTIVE=1
+    IF(WCFLG .AND. FWC>=1.0D0)WIND_DIRECTION_ACTIVE=0
 ENDIF
 CALL write_scalar_int(file, 'Wind_Vector_Present',MERGE(1,0,WIND_VECTOR_PRESENT))
 CALL write_scalar_real(file, 'Wind_X',REAL(WIND_X))

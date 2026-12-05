@@ -106,6 +106,16 @@ def reduce_by_coords(
 
 
 class Program:
+    static_input_dims = ()
+
+    def sweep_inputs(self, inputs: xr.Dataset) -> xr.Dataset:
+        """Return the coordinates varied between runs, excluding payload tables."""
+        return inputs.drop_dims([dim for dim in self.static_input_dims if dim in inputs.dims])
+
+    def scene_input(self, inputs: xr.Dataset) -> xr.Dataset:
+        """Select the parameters relevant to an individual simulation."""
+        return inputs
+
     def __init__(
         self,
         defaults: xr.Dataset,
@@ -135,16 +145,19 @@ class Program:
         # in subdirectories, defined by the dimension(s) given as the split
         if args.split:
             coordinates = split_list_arg(args.split)
-            inputs, outdirs = reduce_by_coords(coordinates, inputs, prefix)
+            _, outdirs = reduce_by_coords(coordinates, self.sweep_inputs(inputs), prefix)
+            inputs = inputs.isel(coordinates)
             prefix = Path()
         # with the `--combine` argument, combine split outputs and return
         if args.combine and not args.dry:
             coordinates = split_list_arg(args.combine)
             for key, value in groupby(dataset=inputs, groups=outdirs):
-                _, outdirs = reduce_by_coords(coordinates, value, key)
+                _, outdirs = reduce_by_coords(coordinates, self.sweep_inputs(value), key)
                 outdirs = np.unique(outdirs)
                 paths = args.outputs.parent / prefix / outdirs / args.outputs.name
-                dataset = xr.open_mfdataset(paths=paths.tolist(), data_vars="different")
+                dataset = xr.open_mfdataset(
+                    paths=paths.tolist(), data_vars="different", compat="no_conflicts"
+                )
                 try:
                     dataset = self.post(dataset)
                 except NotImplementedError:
@@ -165,13 +178,15 @@ class Program:
             outdir.mkdir(parents=True, exist_ok=True)
             # iterate over all coordinate combinations
             datasets = []
-            shape = tuple(inputs.sizes.values())
+            sweep = self.sweep_inputs(inputs)
+            shape = tuple(sweep.sizes.values())
             each_input = xr.DataArray(
                 # FIXME dtype should be int (the default), but see https://github.com/pydata/xarray/issues/7423
                 data=np.arange(np.prod(shape), dtype=float).reshape(shape),
-                coords=inputs.coords,
+                coords=sweep.coords,
             )
             for _, one_input in groupby(dataset=inputs, groups=each_input):
+                one_input = self.scene_input(one_input)
                 # convert a zero-dimensional dataset to a parameter file
                 # that gets copied to the folder with the combined outputs
                 infile, outfile = self.infile(tmpdir, one_input.squeeze())
@@ -209,7 +224,10 @@ class Program:
                             "OCEAN_FCDOM_FLAG",
                         ]:
                             raise Exception("zhai-rt#2")
-                        raise ValueError("Inputs/outputs are not as expected.")
+                        raise ValueError(
+                            f"Inputs/outputs differ for {item}: "
+                            f"input={one_input[item].values!r}, output={one_output[item].values!r}"
+                        )
                 # combine coords from one_input with variables and coords
                 # from one_output, and store for concatenation across each_input
                 one_output = xr.merge((one_input, one_output))

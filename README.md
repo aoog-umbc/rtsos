@@ -169,10 +169,10 @@ optical model. The text-input generator scripts call this setting
 | `1` | Chlorophyll-based Case 1 water | Chlorophyll, `ap_select`, and water-column settings; no mineral tables |
 | `2` | Chlorophyll-associated particles plus mineral sediment | Case 2 particle inputs and the two mineral tables below |
 | `3` | Seven-parameter ocean model | Chlorophyll plus six absorption/backscattering parameters; no mineral tables |
-| `-200` | Lambertian land reflection mixed with Fresnel specular reflection | Land spectral file containing albedo, Lambertian fraction, and refractive index |
-| `-201` | Modified Rahman–Pinty–Verstraete (mRPV) land reflection | Land spectral file with `pBRDFa`, `pBRDFk`, `pBRDFb`, `pBRDFe`, and refractive index |
+| `-200` | Lambertian land reflection mixed with Fresnel specular reflection | Embedded land spectrum with albedo, Lambertian fraction, and refractive index |
+| `-201` | Modified Rahman–Pinty–Verstraete (mRPV) land reflection | Embedded land spectrum with `pBRDFa`, `pBRDFk`, `pBRDFb`, `pBRDFe`, and refractive index |
 | `-202` | Snow reflection | Land spectral albedo file and `SnowBRDF_Data/brdfPaperMaterial/` auxiliary tables |
-| `-203` | Ross–Li land reflection with a polarized term | Land spectral file with `fiso`, `fvol`, `fgeo`, `Bpol`, and refractive index |
+| `-203` | Ross–Li land reflection with a polarized term | Embedded land spectrum with `fiso`, `fvol`, `fgeo`, `Bpol`, and refractive index |
 
 All cases still use the standard RTSOS auxiliary data described above. Use the ocean
 text-input generator for `0`–`3`, and the separate land generator for `-200`–`-203`;
@@ -248,6 +248,20 @@ ocean and the other for land surfaces, respectively, which are located in the
 
 - [pace_simulator_twolayer_inputfile_land.py](https://github.com/aoog-umbc/rtsos/blob/main/test/PACE_Simulator/python_script/pace_simulator_twolayer_inputfile_land.py)
 - [pace_simulator_twolayer_inputfile_ocean.py](https://github.com/aoog-umbc/rtsos/blob/main/test/PACE_Simulator/python_script/pace_simulator_twolayer_inputfile_ocean.py)
+
+Run these generators using the RTSOS Python environment. On this workstation,
+that environment is `rtsos-project`. From the repository root:
+
+```shell
+cd test/PACE_Simulator/python_script
+conda activate rtsos-project
+python pace_simulator_twolayer_inputfile_ocean.py
+```
+
+If you used a different environment name during installation (for example,
+`my-project` above), activate that name instead. The prompt should show the
+selected project environment. Activating it selects the compatible Python,
+NumPy, pandas, xarray, and netCDF4 packages needed to generate HDF5 inputs.
 
 For ocean simulations, ocean inherent optical properties are documented in Zhai et al.
 (2017, 2018, 2022).
@@ -361,18 +375,44 @@ the aerosol models to use. In the following we use `IAEROSOL` and
 
 #### Run the Simulator
 
-Now you may try out the PACE simulator. First generate an input file:
+Starting from the repository root, enter the generator directory and activate the
+RTSOS Python environment before generating a land input file:
 
 ```shell
-$ python pace_simulator_twolayer_inputfile_land.py
+cd test/PACE_Simulator/python_script
+conda activate rtsos-project
+python pace_simulator_twolayer_inputfile_land.py
 ```
 
-The script will write a parameter file with a long name, which we refer to here as
-`input.txt`. Call the executable with the parameter file as the only argument.
+`rtsos-project` is the tested environment on this workstation. If your RTSOS
+environment has a different name, activate that name instead. The prompt should
+show the selected project environment. For an ocean input, run
+`python pace_simulator_twolayer_inputfile_ocean.py` after the same activation.
+
+In HDF5 mode, the land generator embeds the wavelength grid and all six surface
+spectrum columns in that input file. A separate `land_ref_spectra_RossLi` (or other
+land spectrum file) is no longer needed when running the generated HDF5 input.
+Regenerate existing inputs and rebuild the executable to use this version-3
+format. See the [embedded land spectrum datasets](Documentation/pace_ocean_optics.md#embedded-land-surface-spectra).
+
+The generators default to `input_format = 'h5'` and write a NetCDF4/HDF5 parameter
+file named `input_ps_*.h5`. Below, `input.h5` stands for that generated filename;
+replace it with the actual name. Run the rebuilt executable with this file as
+its only argument:
 
 ```shell
-$ rtsos_PACE_Simulator_DoubleK input.txt
+rtsos_PACE_Simulator_DoubleK input.h5
 ```
+
+If your executable is in the current directory and has the `.exe` suffix, use:
+
+```shell
+./rtsos_PACE_Simulator_DoubleK.exe input.h5
+```
+
+Set `input_format = 'txt'` in the generator to retain the heritage text format.
+See the [shared input format and environment instructions](Documentation/pace_ocean_optics.md#running-the-standalone-generators)
+for details.
 
 ### 2.1A.2 Single Scattering Matrix Code
 
@@ -467,6 +507,29 @@ is a name for the NetCDF file where outputs will be stored. For example:
 
 If a file called `inputs.nc` already exists, then it will be read as a parameter file
 and not overwritten.
+
+PACE now writes each executable scene as **NetCDF4/HDF5**, using the same
+parameter names, dtypes, and shared writer as the standalone input generators.
+Generator `.h5` files can be opened with `xarray.load_dataset` and used by the
+wrapper. `.h5`, `.hdf5`, `.hdf`, and NetCDF4 `.nc` scene inputs can also be passed
+directly to the rebuilt executable. The wrapper expands scene parameter arrays
+into separate runs while preserving the embedded land spectral table.
+Heritage `.txt` and extensionless inputs remain supported by `READ_PACE_TEXT`.
+See the [common input schema and whitecap controls](Documentation/pace_ocean_optics.md#text-and-hdf5-scene-inputs).
+
+For example, enable prescribed whitecap coverage in a wrapper input:
+
+```python
+import xarray as xr
+
+ds = xr.load_dataset("defaults.nc")
+ds = ds.assign_coords(Use_User_Whitecap_Fraction=1, Whitecap_Fraction=0.01,
+                      Wind_Direction=60.0)
+ds.to_netcdf("inputs.nc", engine="netcdf4", format="NETCDF4")
+```
+
+Leaving `Use_User_Whitecap_Fraction=0` (or omitting it) retains the existing wind
+parameterization. The foam albedo remains `WHITECAP_REFLECTANCE(wavelength)`.
 
 For Case 2 runs, obtain the [mineral refractive-index tables](#additional-mineral-data-for-case-2)
 and use an integer `sediment_sample_num` in the input dataset. The

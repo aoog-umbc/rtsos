@@ -34,8 +34,8 @@ class Parameters:
     # include as many of `long_name`, `comments`, `units`, `valid_range`, and `dtype`
     # as are helpful. Second, find the dictionary of parameters defined in the `main`
     # function of each `scripts/rt_*.py` wrapper that needs the new parameter. Add
-    # the parameter and a default value (or list of values), in the order that
-    # parameters must be written to RTSOS input files.
+    # the parameter and a default value (or list of values). PACE uses named
+    # NetCDF4/HDF5 fields; heritage text writers still require positional order.
 
     adg440: Any = field(
         default=None,
@@ -329,6 +329,13 @@ class Parameters:
             "flag_values": np.array((0, 1), np.int32),
             "flag_meanings": "off on",
             "dtype": np.int32,
+        },
+    )
+    land_ref_spectra_filename: Any = field(
+        default=None,
+        metadata={
+            "long_name": "Land surface spectral input filename",
+            "comment": "Optional source text table for PACE land cases; the HDF5 writer embeds its wavelength grid and six spectral columns.",
         },
     )
     MAXMORDINPUT: Any = field(default=None, metadata={"dtype": np.int32})
@@ -722,6 +729,25 @@ class Parameters:
             "dtype": np.float32,
         },
     )
+    Use_User_Whitecap_Fraction: Any = field(
+        default=None,
+        metadata={
+            "long_name": "Use prescribed whitecap surface coverage",
+            "flag_values": np.array((0, 1), dtype=np.int32),
+            "flag_meanings": "wind_parameterization prescribed_fraction",
+            "dtype": np.int32,
+        },
+    )
+    Whitecap_Fraction: Any = field(
+        default=None,
+        metadata={
+            "long_name": "Prescribed whitecap surface coverage",
+            "comment": "Used only when Use_User_Whitecap_Fraction=1; 0 disables foam and 1 covers the surface.",
+            "units": "1",
+            "valid_range": np.array((0, 1), dtype=np.float64),
+            "dtype": np.float64,
+        },
+    )
     Wind_Direction: Any = field(
         default=None,
         metadata={
@@ -730,8 +756,7 @@ class Parameters:
             "comment": (
                 "Counterclockwise viewed from above, from viewing azimuth zero "
                 "on the solar-glint side of the principal plane. Finite angles "
-                "are wrapped to [0,360); NaN omits the optional wind-vector line "
-                "and retains the isotropic surface. PACE ocean cases only."
+                "are wrapped to [0,360); NaN retains the isotropic surface. PACE ocean cases only."
             ),
             "dtype": np.float64,
         },

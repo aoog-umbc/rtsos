@@ -19,10 +19,10 @@ metadata is not an implemented land-surface selector in the PACE Fortran program
 | `1` | Chlorophyll-based Case 1 water | `chla`, `ap_select`, depth/profile and inelastic settings | None |
 | `2` | Chlorophyll-associated particles and mineral sediment | Case 1 absorption/profile inputs, phytoplankton Mie inputs, sediment sample/slope/concentration | `nall27_coarse.dat`, `kall27_coarse.dat` |
 | `3` | Seven-parameter water model | `chla`, `adg440`, `bbp660_BackscatterCoeff`, `Bp660_BackscatterFraction`, `Sdg`, `Sbp`, `S_Bp` | None |
-| `-200` | Lambertian–Fresnel land surface | Albedo, Lambertian fraction, real and imaginary index | User land spectral file |
-| `-201` | mRPV land surface | `pBRDFa`, `pBRDFk`, `pBRDFb`, `pBRDFe`, real and imaginary index | User land spectral file |
-| `-202` | Snow surface | Spectral snow albedo | User land spectral file and snow BRDF tables |
-| `-203` | Ross–Li surface with polarized reflection | `fiso`, `fvol`, `fgeo`, `Bpol`, real and imaginary index | User land spectral file |
+| `-200` | Lambertian–Fresnel land surface | Albedo, Lambertian fraction, real and imaginary index | Embedded land spectrum (or legacy text file) |
+| `-201` | mRPV land surface | `pBRDFa`, `pBRDFk`, `pBRDFb`, `pBRDFe`, real and imaginary index | Embedded land spectrum (or legacy text file) |
+| `-202` | Snow surface | Spectral snow albedo | Embedded land spectrum (or legacy text file) and snow BRDF tables |
+| `-203` | Ross–Li surface with polarized reflection | `fiso`, `fvol`, `fgeo`, `Bpol`, real and imaginary index | Embedded land spectrum (or legacy text file) |
 
 These descriptions follow `main_PACE_Simulator_DoubleK.f90`, especially its input
 reader, `RTSOSINIT`, and `HYDRSL_PARA_INIT`. The generic parameter metadata and some
@@ -136,9 +136,12 @@ bottom_case_select = np.array([-201])
 icase = 0
 ```
 
-The generator creates both the simulator parameter file and its land spectral file.
-The latter has one header line, a line containing the number of wavelength rows, and
-then **seven numeric columns per row**, with these model-specific meanings:
+With `input_format='h5'` (the default), the generator embeds the complete land
+surface spectrum in the input HDF5 file. It does not require a separate
+`land_ref_spectra_RossLi` or similar file. In heritage text mode, the generator
+still creates the parameter file and a separate spectrum with one header line,
+a wavelength-row count, and **seven numeric columns per row**. Both formats use
+the following model-specific meanings:
 
 | Case | Column 1 | Column 2 | Column 3 | Column 4 | Column 5 | Column 6 | Column 7 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -173,22 +176,182 @@ therefore have different physical meanings for different surface cases.
 
 ### Choosing the input interface
 
-The ocean generator writes the ocean-format record sequence and should be restricted
-to choices `0`–`3`. The land generator writes the shorter land-format sequence and
-surface filename for `-200`–`-203`. Changing only the selector in an existing ocean
+In text mode, the ocean generator writes the ocean-format record sequence for
+choices `0`–`3`. The land generator writes the shorter land-format sequence and
+surface filename for `-200`–`-203`. In HDF5 mode, both use named fields and the
+land spectrum is embedded. Changing only the selector in an existing ocean
 text file does not convert it to a land input.
 
-The current `rtsos PACE_Simulator_DoubleK` Python wrapper also has a fixed ocean-format
-parameter list and no land spectral filename parameter. Use it for ocean options
-`0`–`3`; use the land text generator and binary executable for land options. Merely
-setting a negative selector in a wrapper NetCDF dataset does not supply the required
-land input layout. This guide documents the current interface without changing it.
+The Python wrapper now uses named NetCDF4/HDF5 inputs for both ocean and land.
+For a land run, set the negative selector and supply the embedded spectrum arrays
+listed below. Alternatively, provide `land_ref_spectra_filename` as a source text
+table to the Python writer: it reads that table once and embeds its contents in
+the generated HDF5 scene. The resulting file no longer depends on that source
+filename. The wrapper treats `land_wavelength_nm` as a spectral-table dimension,
+not a parameter-sweep dimension.
 
 All choices still require the main RTSOS auxiliary files, atmosphere profile, and
 instrument data; the program loads some water tables during common initialization
 even for land runs. The mineral pair is an additional requirement only for Case 2.
 For ocean cases, `SUN_GLINT_FLAG=0` includes glint and `1` disables it. For all cases,
 `ATMOS_ZERO=1` removes the atmospheric contribution, whereas the default `0` retains it.
+
+## Text and HDF5 scene inputs
+
+PACE uses the same **NetCDF4/HDF5 input schema** in the Python wrapper and the
+standalone generators. Files contain named xarray coordinates with the parameter
+names in `src/rtsos/parameters.py`. Both paths call the shared writer in
+`src/rtsos/pace_input.py`, including the parameter dtypes and metadata.
+A generated `.h5` file can be loaded with `xr.load_dataset` and passed to the wrapper.
+
+The executable selects its reader from the filename. `.h5`, `.hdf5`, `.hdf`, and
+`.nc` (case insensitive) select HDF5; a directly supplied `.nc` must be NetCDF4
+(HDF5 storage). Other names, including `.txt` and existing extensionless inputs,
+retain the heritage positional text reader. That reader is now isolated in
+`READ_PACE_TEXT`; named input is handled by `READ_PACE_HDF5`.
+Older plain HDF5 scene files remain supported by the executable.
+
+All three standalone generators in `test/PACE_Simulator/python_script/` support:
+
+```python
+input_format = 'h5'  # NetCDF4/HDF5; 'nc', 'hdf5', 'hdf', or heritage 'txt' also work
+```
+
+These generators use the wrapper's existing `xarray`, `numpy`, and `netCDF4`
+dependencies. In a source checkout keep `pace_input_io.py` beside the generators
+and retain the `src/rtsos` directory; copied generators can use an installed rtsos
+package instead. Rebuild the executable used by your scripts after updating sources.
+
+### Running the standalone generators
+
+From `test/PACE_Simulator/python_script`, activate the RTSOS environment before
+running a generator. On this workstation, the tested environment is named
+`rtsos-project`:
+
+```shell
+conda activate rtsos-project
+python pace_simulator_twolayer_inputfile_ocean.py
+```
+
+The prompt should show `(rtsos-project)`. Use your own project environment name
+if it differs. The same activation applies before running the land or Halton
+generator. The project requires Python 3.12 or later.
+
+Errors such as `_ARRAY_API not found` or `numpy.dtype size changed` indicate
+incompatible compiled Python dependencies. Use the compatible project environment;
+this avoids mixing NumPy 2 with dependencies built against NumPy 1.x.
+The generator was verified in `rtsos-project`.
+
+Each direct executable invocation reads **one scene**. A wrapper input with scalar scene settings can therefore also be passed directly
+to Fortran; embedded land spectral arrays remain intact. `OUTFILE` optionally supplies the
+output stem; if absent, `scene.nc` produces `scene.outfile.h5`. The wrapper accepts
+parameter arrays, expands them into scalar scenes in the same format, and combines
+the results. An input containing multiple values for a parameter must go through
+the wrapper. Older NetCDF3 wrapper inputs can still be loaded by the wrapper and
+are converted to NetCDF4/HDF5 for the executable.
+
+Names are case sensitive and order independent, for example `Wind_Speed`,
+`Solar_Zenith_Angle`, `OCEAN_CASE_SELECT`, `Aux_Dir`, and `OUTFILE`. Ocean settings
+are required for ocean cases; land cases use the embedded surface table or a
+legacy `land_ref_spectra_filename`. Numeric flags use 0/1.
+`Input_Format_Version=3` identifies embedded-land support. Versions 1 and 2, and
+omission of the version, remain readable. New version-3 inputs require rebuilding
+the executable; older binaries reject the version instead of ignoring the table. Unknown datasets are ignored,
+and missing required settings or nonscalar scene values produce an input error.
+For older HDF5 inputs that contain only `land_ref_spectra_filename`, Fortran
+retains the external-file reader. Heritage text inputs also retain that reader.
+
+### Embedded land surface spectra
+
+The HDF5/NetCDF4 land input stores the following one-dimensional datasets:
+
+| Dataset | Surface-table column / meaning |
+| --- | --- |
+| `land_wavelength_nm` | Column 1: wavelength grid in nm; also the shared xarray dimension |
+| `land_fiso` | Column 2: albedo, mRPV `pBRDFa`, or Ross–Li `fiso` |
+| `land_fvol` | Column 3: Lambertian fraction, mRPV `pBRDFk`, or Ross–Li `fvol` |
+| `land_fgeo` | Column 4: mRPV `pBRDFb` or Ross–Li `fgeo` |
+| `land_Bpol` | Column 5: mRPV `pBRDFe` or Ross–Li `Bpol` |
+| `land_n_real` | Column 6: real refractive index |
+| `land_n_imag` | Column 7: imaginary refractive index |
+
+Supply all seven arrays with the same length, at least two values, and only finite
+numbers. Wavelengths must be positive and strictly monotonic. Retain numeric
+placeholders for columns unused by the selected surface model, as in the table
+above. Existing spectral interpolation and surface-model calculations are unchanged.
+
+The standalone land generator writes these datasets directly from
+`wavelength_land_ref`, `fiso`, `fvol`, `fgeo`, `Bpol`, `NMBRE`, and `NMBIM`.
+Regenerate old `.h5` inputs after updating the generator to include the table.
+Inspect a new input with:
+
+```python
+import xarray as xr
+
+ds = xr.load_dataset("input.h5")
+print(ds[["land_fiso", "land_fvol", "land_fgeo", "land_Bpol",
+          "land_n_real", "land_n_imag"]])
+```
+
+The Python wrapper preserves this dimension during scene expansion and
+`--split`/`--combine`. Only scene coordinates such as solar zenith angle are swept.
+When a source filename is supplied to the writer, its contents are embedded and
+the original path is retained only as the `land_spectrum_source` attribute.
+Other auxiliary data, including snow BRDF and aerosol phase-matrix tables, retain
+their existing external-data requirements.
+
+### Prescribed whitecap coverage
+
+The default remains `FWC = 2.95e-6 * Wind_Speed**3.52`. In either ocean generator,
+enable prescribed coverage with:
+
+```python
+input_format = 'h5'
+use_user_whitecap_fraction = True
+whitecap_fraction = 0.01  # dimensionless: 1% of the surface
+```
+
+The corresponding HDF5 datasets are:
+
+| Dataset | Default / meaning |
+| --- | --- |
+| `Use_User_Whitecap_Fraction` | Missing or `0`: retain the wind parameterization. `1`: use `Whitecap_Fraction`. |
+| `Whitecap_Fraction` | Required only when enabled; finite fraction in `[0,1]`. Ignored when disabled. |
+| `Wind_Direction` | Canonical direction in degrees counterclockwise from viewing azimuth zero, toward which wind blows; NaN or omission retains isotropic glint. |
+| `Wind_X`, `Wind_Y` | Legacy HDF5 aliases: a pair of unit direction cosines. New writers convert these to `Wind_Direction`. |
+
+The fraction is independent of isotropic or directional wind treatment. Zero
+explicitly disables foam, including at nonzero wind speed; very small positive
+fractions are preserved; one covers the entire surface. A positive prescribed
+fraction retains the core's existing minimum wind speed of 0.5 m/s for a covered
+interface. `SUN_GLINT_FLAG` controls specular glint independently of foam.
+
+The foam albedo is always evaluated with
+`WHITECAP_REFLECTANCE(WAVELENGTH_MICRON)` at each solver wavelength. The shared
+`APPLY_WHITECAP_OVERRIDE` routine keeps this choice consistent between RTSOS and
+`RT_SINGLE_SCATTERING`. These runtime controls require no further Fortran edits.
+Text inputs retain their existing whitecap behavior and have no new positional
+fields; the generators reject prescribed coverage with `input_format='txt'`.
+
+Output HDF5 files record `Use_User_Whitecap_Fraction`,
+`Whitecap_Fraction_Input` (when enabled), and `Whitecap_Fraction_Used`.
+Generated prescribed-run filenames include `_fwc_<fraction>`.
+The Python wrapper exposes the same controls in its template. For example:
+
+```python
+import xarray as xr
+
+ds = xr.load_dataset("defaults.nc")
+ds = ds.assign_coords(Use_User_Whitecap_Fraction=1, Whitecap_Fraction=0.01,
+                      Wind_Direction=60.0)
+ds.to_netcdf("prescribed.nc", engine="netcdf4", format="NETCDF4")
+```
+
+Run `rtsos PACE_Simulator_DoubleK prescribed.nc results.nc`. To sweep coverage, use
+`Whitecap_Fraction=("Whitecap_Fraction", [0.0, 0.01])` in `assign_coords`; wind
+sweeps continue to use `Wind_Direction`. Defaults or older inputs without the new
+controls retain the wind-derived fraction. Python users who need a positional
+scene file can call `program.infile(path, scene, input_format="txt")`.
 
 ## Optional wind direction
 
@@ -257,21 +420,21 @@ In `test/PACE_Simulator/python_script/`, both
 wind_vector = None  # e.g. (0.5, 0.8660254)
 ```
 
-`None` preserves the existing input layout and filenames. Set a two-component tuple
-to append the wind line. Directional filenames include `_wind_<x>_<y>` so they are
+`None` retains isotropic glint. Set a two-component tuple to write the corresponding `Wind_Direction` angle in
+NetCDF4/HDF5, or append the wind line in text mode. Directional filenames include `_wind_<x>_<y>` so they are
 distinct from the corresponding isotropic run. The Halton sequence still samples
 its original five parameters; `wind_vector` is a configurable setting shared by
 that generated batch.
 
 ### Python wrapper
 
-The `rtsos PACE_Simulator_DoubleK` wrapper starts from a NetCDF input dataset, writes
-a text input for each parameter combination, runs the executable, and combines the
-HDF5 results. It exposes wind direction as a single coordinate, `Wind_Direction`,
-in degrees, and converts it into the required cosine/sine pair after `OUTFILE`.
-The default is NaN, which omits the wind line. Existing NetCDF inputs without this
+The `rtsos PACE_Simulator_DoubleK` wrapper starts from a NetCDF input dataset,
+writes a scalar NetCDF4/HDF5 scene for each parameter combination, runs the
+executable, and combines the HDF5 results. It exposes wind direction as the
+coordinate `Wind_Direction`, in degrees. Fortran converts this angle into its
+cosine/sine pair. The default NaN retains isotropic glint. Existing NetCDF inputs without this
 coordinate are also supported. Infinite angles are rejected; finite angles are
-wrapped into `[0,360)`. Land runs omit the wind trailer.
+wrapped into `[0,360)`. Land runs ignore the ocean wind control.
 
 For example, create defaults, then enable a single wind direction:
 
@@ -452,7 +615,7 @@ The concentration unit g m^-3 is numerically equivalent to mg L^-1. The sediment
 size-distribution exponent is no longer applied as an additional power law to a
 665 nm sediment scattering coefficient; its effect enters through the Mie calculation.
 
-### Text input generators
+### Standalone input generators
 
 In `test/PACE_Simulator/python_script/pace_simulator_twolayer_inputfile_ocean.py`
 or `synthetic_Holton_sequence_inputfiles.py`, select a Case 2 run and set:
@@ -464,8 +627,9 @@ sediment_concentration = 1.0  # g m^-3; illustrative, not a recommended concentr
 aux_dir = "/absolute/path/to/auxiliary/Data/"
 ```
 
-Retain the other required inputs and regenerate the text parameter file. In its
-positional ocean-input block, the relevant lines are now:
+Retain the other required inputs and regenerate the parameter file. HDF5 mode
+writes these as named datasets. In text mode (`input_format='txt'`), the relevant
+lines in the positional ocean-input block are:
 
 ```text
 1.02       # PHYTOPLANKTON_INDEX_REFRACTION
@@ -500,7 +664,7 @@ inputs.to_netcdf("inputs.nc")
 ```
 
 The template contains arrays for several other parameters. Select their values or
-subsets as needed before running. Preview generated text inputs without running the
+subsets as needed before running. Preview generated NetCDF4/HDF5 scene inputs without running the
 radiative-transfer calculation:
 
 ```shell
@@ -528,9 +692,9 @@ such as `1` for the other ocean cases.
 For existing NetCDF inputs, the preferred approach is to generate a fresh template and
 transfer the desired settings, choosing an integer `sediment_sample_num`. Remove the
 obsolete `sediment_index_refraction` coordinate. Do not simply rename that coordinate
-while keeping its old refractive-index value. The wrapper can skip missing fields
-when writing positional text inputs, so a dataset missing the new parameter can shift
-subsequent parameters into incorrect positions.
+while keeping its old refractive-index value. The named input reader now reports a missing required field directly, rather
+than shifting subsequent positional fields. The former text layout is still
+available for existing workflows.
 
 ## Changes to the optical calculations
 

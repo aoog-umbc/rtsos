@@ -1,13 +1,79 @@
 import numpy as np
 import random
 import sys
+from pace_input_io import input_filename, write_hdf5_input
 
 def input_writer(filestrbase,chla,iaerosol,irh,theta0,tau_ref_hi):
     # Distinguish directional runs while preserving legacy names when omitted.
     if wind_vector is not None:
         wind_x, wind_y = wind_vector
         filestrbase += f'_wind_{wind_x:.8g}_{wind_y:.8g}'
-    fileinput='input_ps_'+filestrbase
+    fileinput, filestrbase = input_filename(filestrbase, input_format, use_user_whitecap_fraction, whitecap_fraction)
+    if input_format.lower().lstrip('.') in ('h5', 'hdf5', 'hdf', 'nc'):
+        parameters = {
+            'Wind_Speed': wndspd,
+            'Solar_Zenith_Angle': theta0,
+            'wv_pace_ref': wv_pace_ref,
+            'tau_ref_hi': tau_ref_hi,
+            'height_particle_hi': Height_Particle_hi,
+            'height_particle_variance_hi': Height_Variance_Particle_hi,
+            'tau_ref_low': tau_ref_low,
+            'height_particle_low': Height_Particle_low,
+            'height_particle_variance_low': Height_Variance_Particle_low,
+            'Aerosol_Model': Aerosol_Model[iaerosol],
+            'Aerosol_FMF': AeroFMF,
+            'Relative_Humidity': RH[irh],
+            'OCEAN_CASE_SELECT': bottom_case_select[iocean],
+            'albedo_ground': albedo_ground,
+            'water_depth_max': water_depth_max,
+            'chla': chla,
+            'phytoplankton_index_refraction': phytoplankton_index_refraction,
+            'phytoplankton_spectral_slope': phytoplankton_spectral_slope,
+            'sediment_sample_num': sediment_sample_num,
+            'sediment_spectral_slope': sediment_spectral_slope,
+            'sediment_concentration': sediment_concentration,
+            'adg440': adg440,
+            'bbp660_BackscatterCoeff': bbp660_BackscatterCoeff,
+            'Bp660_BackscatterFraction': Bp660_BackscatterFraction,
+            'Sdg': Sdg,
+            'Sbp': Sbp,
+            'S_Bp': S_Bp,
+            'ncolinput': ncolinput,
+            'nquadainput': nquadainput,
+            'nquadoinput': nquadoinput,
+            'MAXMORDINPUT': MAXMORDINPUT,
+            'NTHETAV': NTHETAV,
+            'NPHIV': NPHIV,
+            'CHLA_HOMOGENEITY': chla_homogeneity,
+            'OCEAN_RAMAN_FLAG': ocean_raman_flag,
+            'OCEAN_FCHLA_FLAG': ocean_fchla_flag,
+            'OCEAN_FCDOM_FLAG': ocean_fcdom_flag,
+            'ap_select': ap_select,
+            'MONOCHROMATIC_FLAG': monochromatic_flag,
+            'hyspectral_flag': hyspectral_flag,
+            'NonPhotochemicalQuenching_FLAG': npq_flag,
+            'OCEAN_PHMX_ONE': ocean_phmx_one,
+            'ATMOS_ZERO': atmos_zero,
+            'SUN_GLINT_FLAG': SUNGLINT_INPUT,
+            'gas_abs_flag': gas_abs_flag,
+            'OZONE_COLUMN_DobsonUnit': OZONE_COLUMN,
+            'H2O_COLUMN': H2O_COLUMN,
+            'NO2_COLUMN_DobsonUnit': NO2_COLUMN,
+            'Pressure_Surface_mb': pressure_surface,
+            'WAVEBAND_SEG_FLAG': wv_seg_flag,
+            'AirSensor_Height': AirSensor_Height,
+            'pss_flag': pss_flag,
+            'Aux_Dir': aux_dir,
+            'Atmos_Dir': gas_absorption_coeff_dir,
+            'CFILE_AP': atmos_profile_filename,
+            'Aerosol_Phasematrix_File_Hi': aerosol_phasematrix_file_hi,
+            'Aerosol_Phasematrix_File_Low': aerosol_phasematrix_file_low,
+            'OUTFILE': 'output_ps_' + filestrbase,
+        }
+        write_hdf5_input(fileinput, parameters, wind_vector=wind_vector,
+                         use_user_whitecap_fraction=use_user_whitecap_fraction,
+                         whitecap_fraction=whitecap_fraction)
+        return fileinput
     f = open(fileinput, 'w')
     f.write("%f" % wndspd + '        #wind speed \n')
     f.write("%f" % theta0+ '       #THETA0 in degrees \n')
@@ -112,6 +178,20 @@ wndspd=5.0
 # from viewing azimuth zero (the glint half-plane), viewed from above.
 # Wind speed remains wndspd in m/s; these components are dimensionless.
 wind_vector = None  # e.g. (0.5, 0.8660254)
+
+# Wrapper-compatible NetCDF4/HDF5 ('h5', 'hdf5', or 'nc') or heritage text ('txt').
+# NetCDF4/HDF5 uses the wrapper's xarray and netCDF4 dependencies.
+input_format = 'h5'
+
+# Default False keeps FWC=2.95e-6*wndspd**3.52 and the current spectral foam albedo.
+# Set True to prescribe whitecap_fraction through the HDF5 input, independent
+# of wind_vector. Fractions are dimensionless: 0.01 = 1%, 0 = no foam, 1 = full
+# coverage. The solver uses WHITECAP_REFLECTANCE(wavelength) for foam albedo.
+# Positive prescribed coverage raises core wind speeds below 0.5 m/s to 0.5 m/s.
+# A prescribed fraction requires HDF5; text input retains the wind formula.
+use_user_whitecap_fraction = False
+whitecap_fraction = 0.01
+
 albedo_ground=0.3
 water_depth_max=200.0
 
@@ -192,7 +272,7 @@ dim=5
 n_sample=10
 
 def primes_from_2_to(n):
-    sieve = np.ones(n // 3 + (n % 6 == 2), dtype=np.bool)
+    sieve = np.ones(n // 3 + (n % 6 == 2), dtype=bool)
     for i in range(1, int(n ** 0.5) // 3 + 1):
         if sieve[i]:
             k = 3 * i + 1 | 1

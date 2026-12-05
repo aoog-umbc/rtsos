@@ -15,9 +15,59 @@
 import numpy as np
 import random
 import sys
+from pace_input_io import input_filename, write_hdf5_input
 
 def pace_land_input_writer(filestrbase,ipss,icase):
-    fileinput='input_ps_'+filestrbase
+    fileinput, filestrbase = input_filename(filestrbase, input_format)
+    if input_format.lower().lstrip('.') in ('h5', 'hdf5', 'hdf', 'nc'):
+        parameters = {
+            'Wind_Speed': wndspd,
+            'Solar_Zenith_Angle': theta0,
+            'wv_pace_ref': wv_pace_ref,
+            'tau_ref_hi': tau_ref_hi,
+            'height_particle_hi': Height_Particle_hi,
+            'height_particle_variance_hi': Height_Variance_Particle_hi,
+            'tau_ref_low': tau_ref_low,
+            'height_particle_low': Height_Particle_low,
+            'height_particle_variance_low': Height_Variance_Particle_low,
+            'Aerosol_Model': Aerosol_Model[iaerosol],
+            'Aerosol_FMF': AeroFMF,
+            'Relative_Humidity': RH[irh],
+            'OCEAN_CASE_SELECT': bottom_case_select[icase],
+            'ncolinput': ncolinput,
+            'nquadainput': nquadainput,
+            'nquadoinput': nquadoinput,
+            'MAXMORDINPUT': MAXMORDINPUT,
+            'NTHETAV': NTHETAV,
+            'NPHIV': NPHIV,
+            'MONOCHROMATIC_FLAG': monochromatic_flag,
+            'hyspectral_flag': hyspectral_flag,
+            'ATMOS_ZERO': atmos_zero,
+            'gas_abs_flag': gas_abs_flag,
+            'OZONE_COLUMN_DobsonUnit': OZONE_COLUMN,
+            'H2O_COLUMN': H2O_COLUMN,
+            'NO2_COLUMN_DobsonUnit': NO2_COLUMN,
+            'Pressure_Surface_mb': pressure_surface,
+            'WAVEBAND_SEG_FLAG': wv_seg_flag,
+            'AirSensor_Height': AirSensor_Height,
+            'pss_flag': pss_flag[ipss],
+            'Aux_Dir': aux_dir,
+            'Atmos_Dir': gas_absorption_coeff_dir,
+            'CFILE_AP': atmos_profile_filename,
+            'Aerosol_Phasematrix_File_Hi': aerosol_phasematrix_file_hi,
+            'Aerosol_Phasematrix_File_Low': aerosol_phasematrix_file_low,
+            # Embed the seven-column surface table in the HDF5 input.
+            'land_wavelength_nm': wavelength_land_ref,
+            'land_fiso': fiso,
+            'land_fvol': fvol,
+            'land_fgeo': fgeo,
+            'land_Bpol': Bpol,
+            'land_n_real': NMBRE,
+            'land_n_imag': NMBIM,
+            'OUTFILE': 'output_ps_' + filestrbase,
+        }
+        write_hdf5_input(fileinput, parameters)
+        return fileinput
     f = open(fileinput, 'w')
     f.write("%f" % wndspd + '        #wind speed \n')
     f.write("%f" % theta0+ '       #THETA0 in degrees \n')
@@ -56,7 +106,7 @@ def pace_land_input_writer(filestrbase,ipss,icase):
     f.write("%s" % aerosol_phasematrix_file_low +'\n')
     f.write("%s" % land_ref_spectra_filename +'\n')
     f.write("%s" % 'output_ps_' + filestrbase+'\n')
-    f.close
+    f.close()
     
 def surf_spec_writer(land_ref_spectra_filename):
     """
@@ -83,12 +133,16 @@ def surf_spec_writer(land_ref_spectra_filename):
     f.write("%s" % header)
     f.write("%d" % nwv_land_ref + '        #number of wavelength \n')
     f.writelines(spectra_data)
-    f.close
+    f.close()
 
 RH=np.array([0.30,0.50,0.70,0.75,0.80,0.85,0.90,0.95])
 
 irh=5
 wndspd=5.0 #only used for file consistency
+
+# Wrapper-compatible NetCDF4/HDF5 ('h5', 'hdf5', or 'nc') or heritage text ('txt').
+# NetCDF4/HDF5 uses the wrapper's xarray and netCDF4 dependencies.
+input_format = 'h5'
 
 #theta0 is the solar zenith angle in degrees.
 theta0=40.0
@@ -242,7 +296,8 @@ if bottom_case_select[icase] >= 0 :
 	sys.exit(1)
 else :
 	land_ref_spectra_filename='land_ref_spectra_'+case_selection_map[bottom_case_select[icase]]
-	surf_spec_writer(land_ref_spectra_filename)
+	if input_format.lower().lstrip('.') == 'txt':
+		surf_spec_writer(land_ref_spectra_filename)
 	filestrbase='LandCase_'+case_selection_map[bottom_case_select[icase]] \
 		+ '_tau_ref_hi_%05.2f' % tau_ref_hi  \
 		+ 'scatteror_hi_%05.2f' % Height_Particle_hi  \
