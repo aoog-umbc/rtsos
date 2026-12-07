@@ -868,11 +868,13 @@ SUBROUTINE  HYGROSCOPIC_GROWTH_EMIX(R0DL,R0WS,R0BC,R0S,R0SS,RHI, RRH_DL,RRH_WS,R
      GAMMA_BCA(IRH) = 3.0*LOG(WDRBCA(IRH))/LOG(1/(1-RHV(IRH)))
        END DO
 
-  IF(RHI >= 0.9) THEN
+  ! Join the low/high RH stencils at their shared knot, RHV(3)=0.80.
+  ! Extending the low stencil above 80% extrapolates and creates a jump at 90%.
+  IF(RHI >= RHV(3)) THEN
      GAMMA_WS = Func_UVIP3P(5, RHV(3:), GAMMA_WSA(3:),RHI,2)
      GAMMA_S = Func_UVIP3P(5, RHV(3:), GAMMA_SA(3:),RHI,2)
      GAMMA_BC = Func_UVIP3P(5, RHV(3:), GAMMA_BCA(3:),RHI,2)
-  ELSEIF(RHI<0.9) THEN
+  ELSE
      GAMMA_WS = Func_UVIP3P(3, RHV(:3), GAMMA_WSA(:3),RHI,1)
      GAMMA_S = Func_UVIP3P(3, RHV(:3), GAMMA_SA(:3),RHI,1)
      GAMMA_BC = Func_UVIP3P(3, RHV(:3), GAMMA_BCA(:3),RHI,1)

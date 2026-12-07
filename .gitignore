@@ -63,3 +63,6 @@ __pycache__/
 
 # Include the PACE batch naming and provenance regression checks.
 !/src/checks/test_pace_batch.py
+
+# Include the hygroscopic-growth regression checks.
+!/src/checks/test_hygroscopic_growth.py
