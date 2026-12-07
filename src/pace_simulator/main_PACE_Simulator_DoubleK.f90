@@ -38,6 +38,10 @@ LOGICAL :: ILS_FLAG,SNG_SCAT_EXACT,&
 
 !IF ATMOS_ZERO=.TRUE., NO ATMOSPHERE WILL BE PRESENT, i.e., TAUR=0, TAU_AEROSOL=0.
 
+! Optional standalone batch provenance; kept separate from physical controls.
+CHARACTER(LEN=360) :: RUN_INPUT_FILE='',RUN_BATCH_ID='',RUN_CASE_ID=''
+CHARACTER(LEN=360) :: RUN_CONFIG_SHA256='',RUN_SIMULATOR_VERSION=''
+
 INTEGER :: NDET
 DOUBLE PRECISION :: WV_PACE_REF
 INTEGER,PARAMETER :: NUMMIEUSE=2
@@ -437,6 +441,7 @@ ENDIF
 
 !  First argument is the input file
 CALL GETARG(1,INFILE)
+RUN_INPUT_FILE=INFILE
 
 FWC_INPUT_PRESENT=.FALSE.
 FWC_INPUT=0.0D0
@@ -1731,6 +1736,10 @@ CALL h5open_f(err)
 CALL CHECK_HDF5(err,'initialize HDF5',filename)
 CALL h5fopen_f(filename,H5F_ACC_RDONLY_F,file,err)
 CALL CHECK_HDF5(err,'open PACE input',filename)
+IF(H5_HAS(file,'Batch_ID'))CALL H5_READ_STRING(file,'Batch_ID',RUN_BATCH_ID)
+IF(H5_HAS(file,'Case_ID'))CALL H5_READ_STRING(file,'Case_ID',RUN_CASE_ID)
+IF(H5_HAS(file,'Config_SHA256'))CALL H5_READ_STRING(file,'Config_SHA256',RUN_CONFIG_SHA256)
+IF(H5_HAS(file,'Simulator_Version'))CALL H5_READ_STRING(file,'Simulator_Version',RUN_SIMULATOR_VERSION)
 IF(H5_HAS(file,'Input_Format_Version'))THEN
   CALL H5_READ_INT(file,'Input_Format_Version',version)
   IF(version<1 .OR. version>3)CALL INPUT_ERROR('Unsupported Input_Format_Version')
@@ -2561,6 +2570,14 @@ ENDIF
 
 CALL h5open_f(hdferr)
 CALL h5fcreate_f(CFILE1, H5F_ACC_TRUNC_F, file, hdferr)
+CALL CHECK_HDF5(hdferr,'create PACE output',CFILE1)
+CALL write_string_attribute(file,'/','Input_File',TRIM(RUN_INPUT_FILE))
+IF(LEN_TRIM(RUN_BATCH_ID)>0)CALL write_string_attribute(file,'/','Batch_ID',TRIM(RUN_BATCH_ID))
+IF(LEN_TRIM(RUN_CASE_ID)>0)CALL write_string_attribute(file,'/','Case_ID',TRIM(RUN_CASE_ID))
+IF(LEN_TRIM(RUN_CONFIG_SHA256)>0) &
+    CALL write_string_attribute(file,'/','Config_SHA256',TRIM(RUN_CONFIG_SHA256))
+IF(LEN_TRIM(RUN_SIMULATOR_VERSION)>0) &
+    CALL write_string_attribute(file,'/','Simulator_Version',TRIM(RUN_SIMULATOR_VERSION))
 
 CALL write_scalar_real(file,'MU_SOLAR',real(MU_IN))
 CALL write_scalar_real(file, 'OZONE_COLUMN_DobsonUnit',real(OZONE_COLUMN))

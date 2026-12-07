@@ -15,14 +15,12 @@
 import numpy as np
 import random
 import sys
-from pace_input_io import input_filename, write_hdf5_input
+from pace_input_io import input_filename, write_batch_input
 
-def ocean_input_writer(filestrbase,ipss,iocean):
-    # Distinguish directional runs while preserving legacy names when omitted.
-    if wind_vector is not None:
-        wind_x, wind_y = wind_vector
-        filestrbase += f'_wind_{wind_x:.8g}_{wind_y:.8g}'
-    fileinput, filestrbase = input_filename(filestrbase, input_format, use_user_whitecap_fraction, whitecap_fraction)
+def ocean_input_writer(filestrbase,ipss,iocean, *, batch_id='ocean', case_id=1,
+                       output_dir='.', simulator_version='unrecorded'):
+    # filestrbase is retained as a human-readable description in HDF5 inputs.
+    # Batch filenames depend only on caller-assigned IDs, never wind or fwc.
     if input_format.lower().lstrip('.') in ('h5', 'hdf5', 'hdf', 'nc'):
         parameters = {
             'Wind_Speed': wndspd,
@@ -82,12 +80,21 @@ def ocean_input_writer(filestrbase,ipss,iocean):
             'CFILE_AP': atmos_profile_filename,
             'Aerosol_Phasematrix_File_Hi': aerosol_phasematrix_file_hi,
             'Aerosol_Phasematrix_File_Low': aerosol_phasematrix_file_low,
-            'OUTFILE': 'output_ps_' + filestrbase,
         }
-        write_hdf5_input(fileinput, parameters, wind_vector=wind_vector,
-                         use_user_whitecap_fraction=use_user_whitecap_fraction,
-                         whitecap_fraction=whitecap_fraction)
-        return fileinput
+        fileinput, fileoutput = write_batch_input(
+            parameters, batch_id=batch_id, case_id=case_id, input_format=input_format,
+            output_dir=output_dir, wind_vector=wind_vector,
+            use_user_whitecap_fraction=use_user_whitecap_fraction,
+            whitecap_fraction=whitecap_fraction, description=filestrbase,
+            simulator_version=simulator_version,
+        )
+        print(f'Input: {fileinput}\nOutput: {fileoutput}')
+        return str(fileinput)
+    # Heritage text retains its historical naming and positional layout.
+    if wind_vector is not None:
+        wind_x, wind_y = wind_vector
+        filestrbase += f'_wind_{wind_x:.8g}_{wind_y:.8g}'
+    fileinput, filestrbase = input_filename(filestrbase, input_format, use_user_whitecap_fraction, whitecap_fraction)
     f = open(fileinput, 'w')
     f.write("%f" % wndspd + '        #wind speed \n')
     f.write("%f" % theta0+ '       #THETA0 in degrees \n')
@@ -166,6 +173,15 @@ wind_vector = None  # e.g. (0.5, 0.8660254)
 # Wrapper-compatible NetCDF4/HDF5 ('h5', 'hdf5', or 'nc') or heritage text ('txt').
 # NetCDF4/HDF5 uses the wrapper's xarray and netCDF4 dependencies.
 input_format = 'h5'
+
+# Stable IDs from your saved case list; increment case_id for different settings.
+# Produces input_ps_ocean_000001.h5, output_ps_ocean_000001.h5, and manifest_ocean.csv.
+# Batch naming/provenance applies to HDF5/NetCDF inputs; text keeps legacy names.
+batch_id = 'ocean'
+case_id = 1
+output_dir = '.'
+# Optional label for the simulator executable you will run (e.g. a Git revision).
+simulator_version = 'unrecorded'
 
 # Default False keeps FWC=2.95e-6*wndspd**3.52 and the current spectral foam albedo.
 # Set True to prescribe whitecap_fraction through the HDF5 input, independent
@@ -326,4 +342,6 @@ filestrbase='OceanCase%d' % bottom_case_select[iocean] \
 	+ 'scatteror_low_%05.2f' % Height_Particle_low  \
 	+'chla%05.2f' % chla[ichla] \
 	+'theta0_%05.2f' %theta0
-ocean_input_writer(filestrbase,ipss,iocean)
+if __name__ == '__main__':
+    ocean_input_writer(filestrbase,ipss,iocean, batch_id=batch_id, case_id=case_id,
+                       output_dir=output_dir, simulator_version=simulator_version)

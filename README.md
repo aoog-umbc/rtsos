@@ -263,6 +263,79 @@ If you used a different environment name during installation (for example,
 selected project environment. Activating it selects the compatible Python,
 NumPy, pandas, xarray, and netCDF4 packages needed to generate HDF5 inputs.
 
+The ocean and land generators use explicit `batch_id` and `case_id` settings for
+HDF5/NetCDF inputs. For example, `batch_id = 'fwc_sweep'`, `case_id = 1`, and
+`input_format = 'h5'` produce:
+
+```text
+input_ps_fwc_sweep_000001.h5
+output_ps_fwc_sweep_000001.h5
+manifest_fwc_sweep.csv
+```
+
+Choose IDs from a saved case list and set `output_dir` to the batch directory.
+Wind direction and whitecap coverage do not change these filenames. Numeric case
+IDs are padded to six digits; string IDs such as `'baseline'` are also supported.
+`input_format = 'nc'` changes only the input extension; simulator outputs remain
+`.h5`. Heritage text input retains the historical descriptive naming convention.
+The default batch IDs are `ocean` and `land`, respectively, with `case_id = 1`.
+Other standalone generators and wrapper-generated filenames are unchanged.
+
+Each input records `Batch_ID`, `Case_ID`, `Input_File`, `Config_SHA256`, and the
+full simulation settings. A rebuilt PACE executable copies the IDs, checksum,
+actual input path, and `Simulator_Version` label into output root attributes.
+The CSV manifest links each case to its filenames, wind settings, requested
+whitecap mode/coverage, configuration checksum, and simulator label. The output
+also retains `Whitecap_Fraction_Used`, which distinguishes actual coverage from
+requested settings for ocean cases. Land manifests leave wind fields blank and
+set `fwc_mode` to `not-applicable`; the embedded land surface spectra are covered
+by the configuration checksum. `simulator_version` is an optional caller-supplied
+executable label, such as a build's Git revision; its default is `'unrecorded'` and it is
+not detected or verified against the executable.
+
+Identical cases can be generated again without rewriting the input or adding a
+second manifest row. Reusing an ID with different settings or another input
+extension raises an error; assign another ID instead. Existing outputs are never
+overwritten. Manifest updates are locked to support concurrent batch generation.
+The checksum covers normalized input values and the simulator label; auxiliary
+file contents and executable bytes are not included. Existing executables can
+read these inputs, but must be rebuilt to write the new output provenance.
+
+For example, a saved case list can drive a whitecap sweep from Python:
+
+```python
+import pace_simulator_twolayer_inputfile_ocean as ocean
+
+cases = [(1, 0.01), (2, 0.05), (3, 0.10)]  # Keep these IDs when rerunning subsets.
+ocean.wind_vector = (0.5, 0.8660254)
+ocean.use_user_whitecap_fraction = True
+for case_id, fraction in cases:
+    ocean.whitecap_fraction = fraction
+    input_path = ocean.ocean_input_writer(
+        ocean.filestrbase, ocean.ipss, ocean.iocean,
+        batch_id='fwc_sweep', case_id=case_id, output_dir='fwc_runs',
+    )
+    # Run the simulator with input_path; OUTFILE already names the matching output.
+```
+
+The land generator uses the same controls. For example:
+
+```python
+import pace_simulator_twolayer_inputfile_land as land
+
+input_path = land.pace_land_input_writer(
+    land.filestrbase, land.ipss, land.icase,
+    batch_id='land_sweep', case_id=1, output_dir='land_runs',
+)
+```
+
+This writes `land_runs/input_ps_land_sweep_000001.h5` and
+`land_runs/manifest_land_sweep.csv`, with `OUTFILE` pointing to
+`land_runs/output_ps_land_sweep_000001.h5`. The seven-column surface table is
+embedded in the input. Changing the surface model, its spectral coefficients, or
+other settings requires another case ID. Importing either generator creates no
+files, so it can be used from a batch driver.
+
 For ocean simulations, ocean inherent optical properties are documented in Zhai et al.
 (2017, 2018, 2022).
 The current Case 2 implementation and changes since those publications are described

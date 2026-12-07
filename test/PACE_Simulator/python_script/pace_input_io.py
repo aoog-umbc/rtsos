@@ -16,3 +16,5 @@ if _source_root is not None:
     sys.path.insert(0, str(_source_root))
 
 from rtsos.pace_input import input_filename, write_hdf5_input
+
+from rtsos.pace_batch import case_filenames, write_batch_input

@@ -15,10 +15,11 @@
 import numpy as np
 import random
 import sys
-from pace_input_io import input_filename, write_hdf5_input
+from pace_input_io import input_filename, write_batch_input
 
-def pace_land_input_writer(filestrbase,ipss,icase):
-    fileinput, filestrbase = input_filename(filestrbase, input_format)
+def pace_land_input_writer(filestrbase,ipss,icase, *, batch_id='land', case_id=1,
+                           output_dir='.', simulator_version='unrecorded'):
+    # Keep the descriptive label in metadata; filenames depend only on stable IDs.
     if input_format.lower().lstrip('.') in ('h5', 'hdf5', 'hdf', 'nc'):
         parameters = {
             'Wind_Speed': wndspd,
@@ -64,10 +65,16 @@ def pace_land_input_writer(filestrbase,ipss,icase):
             'land_Bpol': Bpol,
             'land_n_real': NMBRE,
             'land_n_imag': NMBIM,
-            'OUTFILE': 'output_ps_' + filestrbase,
         }
-        write_hdf5_input(fileinput, parameters)
-        return fileinput
+        fileinput, fileoutput = write_batch_input(
+            parameters, batch_id=batch_id, case_id=case_id, input_format=input_format,
+            output_dir=output_dir, description=filestrbase, simulator_version=simulator_version,
+        )
+        print(f'Input: {fileinput}\nOutput: {fileoutput}')
+        return str(fileinput)
+    # Heritage text keeps its descriptive filename and separate surface table.
+    fileinput, filestrbase = input_filename(filestrbase, input_format)
+    surf_spec_writer(land_ref_spectra_filename)
     f = open(fileinput, 'w')
     f.write("%f" % wndspd + '        #wind speed \n')
     f.write("%f" % theta0+ '       #THETA0 in degrees \n')
@@ -143,6 +150,15 @@ wndspd=5.0 #only used for file consistency
 # Wrapper-compatible NetCDF4/HDF5 ('h5', 'hdf5', or 'nc') or heritage text ('txt').
 # NetCDF4/HDF5 uses the wrapper's xarray and netCDF4 dependencies.
 input_format = 'h5'
+
+# Stable IDs from your saved case list; assign another case_id for different settings.
+# Produces input_ps_land_000001.h5, output_ps_land_000001.h5, and manifest_land.csv.
+# Batch naming/provenance applies to HDF5/NetCDF inputs; text keeps legacy names.
+batch_id = 'land'
+case_id = 1
+output_dir = '.'
+# Optional label for the simulator executable you will run (e.g. a Git revision).
+simulator_version = 'unrecorded'
 
 #theta0 is the solar zenith angle in degrees.
 theta0=40.0
@@ -296,12 +312,13 @@ if bottom_case_select[icase] >= 0 :
 	sys.exit(1)
 else :
 	land_ref_spectra_filename='land_ref_spectra_'+case_selection_map[bottom_case_select[icase]]
-	if input_format.lower().lstrip('.') == 'txt':
-		surf_spec_writer(land_ref_spectra_filename)
 	filestrbase='LandCase_'+case_selection_map[bottom_case_select[icase]] \
 		+ '_tau_ref_hi_%05.2f' % tau_ref_hi  \
 		+ 'scatteror_hi_%05.2f' % Height_Particle_hi  \
 		+ 'tau_ref_low_%05.2f' % tau_ref_low  \
 		+ 'scatteror_low_%05.2f' % Height_Particle_low  \
 		+'theta0_%05.2f' %theta0
-	pace_land_input_writer(filestrbase,ipss,icase)
+
+if __name__ == '__main__':
+    pace_land_input_writer(filestrbase,ipss,icase, batch_id=batch_id, case_id=case_id,
+                           output_dir=output_dir, simulator_version=simulator_version)

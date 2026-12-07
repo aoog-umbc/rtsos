@@ -30,7 +30,8 @@ CMake*
 Makefile
 src/toaboa/
 .gitignore
-
+__pycache__/
+*.py[cod]
 
 /compile/.dep/
 
@@ -59,3 +60,6 @@ src/toaboa/
 !/test/PACE_Simulator/python_script/
 /test/PACE_Simulator/python_script/*
 !/test/PACE_Simulator/python_script/pace_input_io.py
+
+# Include the PACE batch naming and provenance regression checks.
+!/src/checks/test_pace_batch.py
