@@ -90,11 +90,11 @@ subparsers.add_parser(
 )
 
 
-def main(argv: str | None = None) -> None:
+def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     program = import_module(f"{__package__}.{args.program}").init()
     program(args)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
