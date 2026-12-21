@@ -700,7 +700,7 @@ class Parameters:
         default=None,
         metadata={
             "units": "degrees",
-            "valid_range": np.array((0, 80), dtype=np.float32),
+            "valid_range": np.array((0, 90), dtype=np.float32),
             "dtype": np.float32,
         },
     )
