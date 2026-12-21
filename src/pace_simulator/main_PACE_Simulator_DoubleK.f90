@@ -600,10 +600,10 @@ finish_time = time_array_1 (5) * 3600 + time_array_1 (6) * 60 &
 write(*,*)'ABS_COEFF_INIT elapsed time =', finish_time-start_time
 
 ! ASSIGN RTSOS PARAMETERS
-! With an accepted wind vector, double the input count and sample [0,360)
-! without duplicating azimuth zero at 360 degrees. Without a vector, retain
-! the input count on [0,180], including both endpoints (or just 0 for count 1).
-IF(WIND_VECTOR_PRESENT)NPHIOUT=2*NPHIOUT
+! Extend the half-plane intervals to [0,360) at the same azimuth spacing.
+! For input N>1, use 2*(N-1) points and exclude the duplicate 360-degree endpoint.
+! Input N=1 retains the two full-circle directions 0 and 180 degrees.
+IF(WIND_VECTOR_PRESENT)NPHIOUT=MAX(2,2*(NPHIOUT-1))
 ALLOCATE(MUOUT(NTHETAOUT),PHIOUT(NPHIOUT))
 CALL MUPHIOUTASS(WIND_VECTOR_PRESENT,NTHETAOUT,NPHIOUT,MUOUT,PHIOUT)
 
@@ -3164,7 +3164,7 @@ IF(NPHIOUT==1)THEN
 	PHIOUT(1)=0.0D0
 ELSE
     IF(WIND_VECTOR_PRESENT)THEN
-	    ! NPHIOUT has already been doubled in the main program.
+	    ! NPHIOUT is the expanded full-circle output count.
 	    RTMP=360.0d0/(NPHIOUT*1.0d0)
 	ELSE
         RTMP=180.0d0/(NPHIOUT-1.0d0)

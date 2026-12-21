@@ -355,13 +355,13 @@ The PACE simulator generates viewing azimuths from the input count `NPHIOUT`
 | Wind-vector input | Actual output count | Azimuth range | Spacing in degrees |
 | --- | --- | --- | --- |
 | Absent or rejected | `N` | `[0,180]`, including both endpoints | `180/(N-1)` for `N > 1` |
-| Accepted (`WIND_VECTOR_PRESENT=.TRUE.`) | `2*N` | `[0,360)`, including 0 and 180 but excluding 360 | `180/N` |
+| Accepted (`WIND_VECTOR_PRESENT=.TRUE.`) | `2*(N-1)` for `N > 1` | `[0,360)`, including 0 and 180 but excluding 360 | `180/(N-1)` for `N > 1` |
 
 For zero-based sample index `j`, the generated angles in degrees are:
 
 ```text
 No accepted vector: phi[j] = j * 180/(N-1), j = 0, ..., N-1  (N > 1)
-Accepted vector:    phi[j] = j * 180/N,     j = 0, ..., 2*N-1
+Accepted vector:    phi[j] = j * 180/(N-1), j = 0, ..., 2*(N-1)-1  (N > 1)
 ```
 
 Without an accepted vector, `N=1` gives only azimuth 0. With an accepted vector,
@@ -369,14 +369,14 @@ Without an accepted vector, `N=1` gives only azimuth 0. With an accepted vector,
 
 For example, the usual input count `N=19` produces 19 azimuths at
 `0, 10, ..., 180` without an accepted vector. With an accepted vector, the same
-input produces **38 azimuths** at `0, 9.473684, 18.947368, ..., 180, ..., 350.526316`.
-To obtain a full-circle grid with **10-degree spacing**, set `NPHIOUT=18`
-(or `NPHIV=18`); this produces 36 azimuths at `0, 10, ..., 350`.
+input produces **36 azimuths** at `0, 10, ..., 350`. For `N=61`, the respective
+outputs are 61 azimuths at `0, 3, ..., 180` and 120 azimuths at `0, 3, ..., 357`.
 
-The full-circle grid excludes the duplicate 360-degree endpoint. Keeping the same
-input count changes the spacing from `180/(N-1)` to `180/N`, so the original
-half-plane grid is not generally a subset of the full-circle grid. Compare results
-at matching angles rather than matching array indices.
+The full-circle grid doubles the number of intervals and excludes the duplicate
+360-degree endpoint. It preserves the half-plane spacing, and its first `N`
+angles match the isotropic grid. Older executables used `2*N` full-circle points
+at `180/N` spacing, so directional output lengths have changed. Use the actual
+`PhiV` coordinate rather than assuming that the output count is `2*NPHIV`.
 
 Grid expansion depends on an **accepted wind vector**, even when its directional
 contribution is inactive because the wind speed is below `1e-6` m/s or sun glint

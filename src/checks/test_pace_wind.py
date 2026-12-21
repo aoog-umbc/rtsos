@@ -231,14 +231,14 @@ def test_direction_changes_radiance_and_records_used_vector(tmp_path, pace_case,
     assert values["Wind_Y"] == pytest.approx(math.sqrt(3) / 2, abs=1e-6)
     assert values["Wind_Direction_Used"] == pytest.approx(60.0, abs=1e-4)
     assert "scope" in descriptions
-    nphi = 2 * int(pace_case[1].NPHIV.item())
+    nphi = max(2, 2 * (int(pace_case[1].NPHIV.item()) - 1))
     np.testing.assert_allclose(values["PhiV"], np.arange(nphi) * 360.0 / nphi, atol=1e-5)
     radiances = [name for name in values if np.ndim(values[name]) == 4]
     assert radiances
     reference_phi, wind_phi = np.where(np.isclose(
         isotropic["PhiV"][:, None], values["PhiV"][None, :], rtol=0, atol=1e-4,
     ))
-    assert reference_phi.size > 0
+    assert reference_phi.size == isotropic["PhiV"].size
     assert any(
         not np.array_equal(values[name][:, wind_phi], isotropic[name][:, reference_phi])
         for name in radiances if name != "Stokes_Vector_TOO"
@@ -266,7 +266,7 @@ def test_inactive_direction_matches_legacy_surface(tmp_path, pace_case, changes,
     old_phi, new_phi = np.where(np.isclose(
         old["PhiV"][:, None], values["PhiV"][None, :], rtol=0, atol=1e-4,
     ))
-    assert old_phi.size > 0
+    assert old_phi.size == old["PhiV"].size
     for name in old:
         if name == "PhiV":
             continue
@@ -306,19 +306,20 @@ def test_direct_and_multiple_scattering_surface_metadata(
     assert "irradiances" in str(attributes["multiple_scattering"]["scope"])
 
 
-@pytest.mark.parametrize("nphi", [1, 19])
+@pytest.mark.parametrize("nphi", [1, 2, 3, 19, 61])
 def test_directional_azimuth_count_and_spacing(tmp_path, pace_case, nphi):
     values, _ = run_pace(
         tmp_path / "azimuth_grid", pace_case,
         changes={"Wind_Direction": 60.0, "NPHIV": nphi},
     )
-    expected = np.arange(2 * nphi) * 180.0 / nphi
+    output_count = max(2, 2 * (nphi - 1))
+    expected = np.arange(output_count) * 360.0 / output_count
     np.testing.assert_allclose(values["PhiV"], expected, rtol=0, atol=2e-5)
     assert values["PhiV"][0] == 0
     assert values["PhiV"][-1] < 360
     for name in values:
         if name.startswith("Stokes_Vector_"):
-            assert values[name].shape[1] == 2 * nphi, name
+            assert values[name].shape[1] == output_count, name
 
 
 def test_legacy_results_match_previous_executable(tmp_path, pace_case, isotropic):
@@ -386,7 +387,7 @@ def test_directional_transmission_changes_downward_underwater_radiance(tmp_path,
     old_phi, new_phi = np.where(np.isclose(
         isotropic["PhiV"][:, None], directional["PhiV"][None, :], rtol=0, atol=1e-4,
     ))
-    assert old_phi.size > 0
+    assert old_phi.size == isotropic["PhiV"].size
     reference = isotropic["Stokes_Vector_TOO"][:, old_phi]
     result = directional["Stokes_Vector_TOO"][:, new_phi]
     downward = directional["ThetaV"] > 90

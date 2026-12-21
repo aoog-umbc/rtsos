@@ -403,8 +403,9 @@ introduce a calm-wind slope-variance floor, solar-disk averaging, or sensor angu
 averaging. Disabling sun glint disables the direct reflected/transmitted radiance
 contributions but does not change the selected surface model codes.
 
-An accepted wind vector changes the generated viewing-azimuth grid from `N` points
-on `[0,180]` to `2*N` points on `[0,360)`. See the
+An accepted wind vector extends the generated viewing-azimuth grid from `N` points
+on `[0,180]` to `2*(N-1)` points on `[0,360)` for `N > 1`, preserving the
+half-plane spacing. For `N=1`, the full-circle grid contains 0 and 180 degrees. See the
 [README azimuth-grid documentation](../README.md#viewing-azimuth-grid-with-optional-wind-direction)
 for spacing, examples, inactive-wind behavior, and HDF5 output dimensions. For an
 arbitrary fixed wind direction, do not reconstruct the second half-plane by mirror

@@ -37,6 +37,7 @@ __pycache__/
 
 # Include the focused PACE wind regression checks.
 !/src/checks/test_pace_wind.py
+!/src/checks/test_pace_azimuth_grid.py
 
 # Include the Landsat wind regression checks.
 !/src/checks/test_landsat_wind.py
