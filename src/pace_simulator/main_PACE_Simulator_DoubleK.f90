@@ -455,10 +455,14 @@ ELSE IF(IS_HDF5_INPUT(INFILE))THEN
 ELSE
   CALL READ_PACE_TEXT(INFILE)
 ENDIF
+CALL RESOLVE_PACE_OUTFILE(INFILE)
 
 IF(OCEAN_CASE_SELECT<0) THEN
    IF(OCEAN_CASE_SELECT==-202) snow_brdf_path=trim(aux_dir)//'SnowBRDF_Data/brdfPaperMaterial/'
-   IF(.NOT.ALLOCATED(wavelength_land_ref))CALL READ_LAND_TEXT(land_ref_spectra_filename)
+   IF(.NOT.ALLOCATED(wavelength_land_ref))THEN
+     CALL RESOLVE_PACE_LAND_SPECTRUM(INFILE)
+     CALL READ_LAND_TEXT(land_ref_spectra_filename)
+   ENDIF
 
 ENDIF
 
@@ -514,12 +518,6 @@ ENDIF
 
 ! check file existance
 
-INTTMP=len_trim(OUTFILE)
-IF(INTTMP<3)THEN
-  OUTFILE=TRIM(OUTFILE)//'.h5'
-ELSE IF(OUTFILE(INTTMP-2:INTTMP) .ne. '.h5')THEN
-  OUTFILE=TRIM(OUTFILE)//'.h5'
-ENDIF
 WRITE(*,*)'OUTPUT FILE IS:',OUTFILE
 
 INQUIRE(FILE=OUTFILE, EXIST=file_e)
@@ -1848,12 +1846,61 @@ END SUBROUTINE ENSURE_DIRECTORY_SEPARATOR
 
 SUBROUTINE DEFAULT_PACE_OUTFILE(filename)
 CHARACTER(LEN=*),INTENT(IN) :: filename
-INTEGER :: dot
-dot=SCAN(TRIM(filename),'.',BACK=.TRUE.)
-IF(dot<2)dot=LEN_TRIM(filename)+1
+CHARACTER(LEN=LEN(filename)) :: basename
+INTEGER :: dot,separator
+separator=SCAN(TRIM(filename),'/'//ACHAR(92),BACK=.TRUE.)
+basename=filename(separator+1:)
+dot=SCAN(TRIM(basename),'.',BACK=.TRUE.)
+IF(dot<2)dot=LEN_TRIM(basename)+1
 IF(dot-1+8>LEN(OUTFILE))CALL INPUT_ERROR('Default output filename is too long')
-OUTFILE=filename(:dot-1)//'.outfile'
+OUTFILE=basename(:dot-1)//'.outfile'
 END SUBROUTINE DEFAULT_PACE_OUTFILE
+
+SUBROUTINE RESOLVE_PACE_OUTFILE(filename)
+! Relative output paths follow the input file, independently of the launch directory.
+! Preserve explicit absolute destinations in existing and user-written inputs.
+CHARACTER(LEN=*),INTENT(IN) :: filename
+INTEGER :: separator,n
+n=LEN_TRIM(OUTFILE)
+IF(n==0)CALL INPUT_ERROR('OUTFILE cannot be empty')
+IF(.NOT.PACE_PATH_IS_ABSOLUTE(OUTFILE))THEN
+  separator=SCAN(TRIM(filename),'/'//ACHAR(92),BACK=.TRUE.)
+  IF(separator+n>LEN(OUTFILE))CALL INPUT_ERROR('Resolved output filename is too long')
+  IF(separator>0)OUTFILE=filename(:separator)//TRIM(OUTFILE)
+ENDIF
+n=LEN_TRIM(OUTFILE)
+IF(n>=3)THEN
+  IF(OUTFILE(n-2:n)=='.h5')RETURN
+ENDIF
+IF(n+3>LEN(OUTFILE))CALL INPUT_ERROR('Output filename with .h5 suffix is too long')
+OUTFILE=TRIM(OUTFILE)//'.h5'
+END SUBROUTINE RESOLVE_PACE_OUTFILE
+
+SUBROUTINE RESOLVE_PACE_LAND_SPECTRUM(filename)
+! A relative land spectrum belongs to the input directory, just like OUTFILE.
+CHARACTER(LEN=*),INTENT(IN) :: filename
+INTEGER :: separator,n
+n=LEN_TRIM(land_ref_spectra_filename)
+IF(n==0)CALL INPUT_ERROR('land_ref_spectra_filename cannot be empty')
+IF(PACE_PATH_IS_ABSOLUTE(land_ref_spectra_filename))RETURN
+separator=SCAN(TRIM(filename),'/'//ACHAR(92),BACK=.TRUE.)
+IF(separator+n>LEN(land_ref_spectra_filename))CALL INPUT_ERROR('Resolved land spectrum filename is too long')
+IF(separator>0)land_ref_spectra_filename=filename(:separator)//TRIM(land_ref_spectra_filename)
+END SUBROUTINE RESOLVE_PACE_LAND_SPECTRUM
+
+LOGICAL FUNCTION PACE_PATH_IS_ABSOLUTE(path)
+CHARACTER(LEN=*),INTENT(IN) :: path
+INTEGER :: n
+n=LEN_TRIM(path)
+PACE_PATH_IS_ABSOLUTE=.FALSE.
+IF(n==0)RETURN
+IF(path(1:1)=='/' .OR. IACHAR(path(1:1))==92)PACE_PATH_IS_ABSOLUTE=.TRUE.
+IF(n>=3)THEN
+  IF(path(2:2)==':')THEN
+    IF(path(3:3)=='/' .OR. IACHAR(path(3:3))==92)PACE_PATH_IS_ABSOLUTE=.TRUE.
+  ENDIF
+ENDIF
+END FUNCTION PACE_PATH_IS_ABSOLUTE
 
 SUBROUTINE VALIDATE_PACE_NAMED_CONTROLS
 SPHERICAL_SHELL_SINGLESCATTERING_CORRECTION=PSEUDO_SPHERICAL_SHELL

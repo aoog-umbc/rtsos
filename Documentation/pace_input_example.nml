@@ -1,7 +1,7 @@
 ! PACE scalar scene template. Run: rtsos_PACE_Simulator_DoubleK scene.nml
 ! Copy this file, then edit paths and physical settings for your calculation.
 ! Every active value below is also the default when that parameter is omitted.
-! Relative paths use the process working directory; directories may omit the final slash.
+! Relative OUTFILE and land spectrum paths use the input directory; other paths use the working directory.
 ! Numeric flags use 0/1. SUN_GLINT_FLAG=0 includes glint; 1 disables it.
 ! Unknown parameter names and malformed values are errors. Names are case insensitive.
 ! OUTFILE='' uses <input-stem>.outfile.h5; existing output files are not overwritten.

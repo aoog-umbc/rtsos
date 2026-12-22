@@ -6,6 +6,7 @@ All generated files are confined to temporary directories.
 """
 
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import tempfile
@@ -19,7 +20,7 @@ from rtsos.PACE_Simulator_DoubleK import init
 from rtsos.pace_batch import configuration_sha256, write_batch_input
 from rtsos.pace_input import (
     LAND_SPECTRAL_DIM, LAND_SPECTRAL_NAMES, embed_land_spectrum, prepare_pace_input,
-    read_land_spectrum, write_land_spectrum_text, write_pace_input,
+    read_land_spectrum, write_land_spectrum_text, write_pace_input, land_spectrum_path,
 )
 
 
@@ -51,10 +52,10 @@ class LandInputs(unittest.TestCase):
                 self.assertTrue(expected.exists())
                 contents.append(expected.read_bytes())
                 if fmt=='nml':
-                    self.assertIn(str(expected),infile.read_text())
+                    self.assertIn(expected.name,infile.read_text())
                 else:
                     stored=xr.load_dataset(infile)
-                    self.assertEqual(stored.land_ref_spectra_filename.item(),str(expected))
+                    self.assertEqual(stored.land_ref_spectra_filename.item(),expected.name)
                     self.assertFalse(set(stored.variables)&set(LAND_SPECTRAL_NAMES))
                     self.assertEqual(configuration_sha256(stored),configuration_sha256(self.scene))
                 actual=read_land_spectrum(expected)
@@ -73,9 +74,9 @@ class LandInputs(unittest.TestCase):
             infile=self.directory/('shared.'+fmt)
             write_pace_input(infile,referenced)
             if fmt=='nml':
-                self.assertIn(str(source),infile.read_text())
+                self.assertIn(source.name,infile.read_text())
             else:
-                self.assertEqual(xr.load_dataset(infile).land_ref_spectra_filename.item(),str(source))
+                self.assertEqual(xr.load_dataset(infile).land_ref_spectra_filename.item(),source.name)
         self.assertEqual((source.read_bytes(),source.stat().st_mtime_ns),original)
         self.assertFalse(list(self.directory.glob('*.land.txt')))
 
@@ -93,6 +94,40 @@ class LandInputs(unittest.TestCase):
         changed['land_fiso'][0]=.11
         write_land_spectrum_text(paths[0],changed)
         self.assertNotEqual(original,configuration_sha256(scenes[0]))
+
+    def test_external_source_is_copied_and_loaded_pairs_remain_portable(self):
+        source_dir=self.directory/'source'
+        source_dir.mkdir()
+        source=source_dir/'shared.txt'
+        write_land_spectrum_text(source,self.scene)
+        original=source.read_bytes()
+        referenced=self.scene.drop_dims(LAND_SPECTRAL_DIM).assign_coords(land_ref_spectra_filename=str(source))
+        pairs=self.directory/'pairs'
+        pairs.mkdir()
+        for fmt in ('h5','nc','nml'):
+            infile=pairs/('scene.'+fmt)
+            write_pace_input(infile,referenced)
+            self.assertTrue(infile.with_suffix('.land.txt').exists())
+            if fmt=='nml':
+                self.assertIn("land_ref_spectra_filename = 'scene.land.txt'",infile.read_text())
+            else:
+                self.assertEqual(xr.load_dataset(infile).land_ref_spectra_filename.item(),'scene.land.txt')
+        self.assertEqual(source.read_bytes(),original)
+        moved=self.directory/'moved'
+        shutil.move(pairs,moved)
+        source.unlink()
+        expected=configuration_sha256(self.scene)
+        for fmt in ('h5','nc'):
+            loaded=xr.load_dataset(moved/('scene.'+fmt))
+            self.assertEqual(land_spectrum_path(loaded),moved/'scene.land.txt')
+            self.assertEqual(configuration_sha256(loaded),expected)
+            rewritten=self.directory/('rewritten_'+fmt)
+            rewritten.mkdir()
+            write_pace_input(rewritten/'input.h5',loaded)
+            saved=xr.load_dataset(rewritten/'input.h5')
+            self.assertEqual(saved.land_ref_spectra_filename.item(),'input.land.txt')
+            self.assertTrue((rewritten/'input.land.txt').exists())
+            self.assertEqual(configuration_sha256(saved),expected)
 
     def test_conflicting_arrays_and_explicit_table_are_rejected(self):
         source=self.directory/'surface.txt'
@@ -155,7 +190,7 @@ class LandInputs(unittest.TestCase):
         program.run(self.scene,outdir/'combined.nc',work,dry=True)
         infile,=outdir.glob('*.infile.h5')
         saved=xr.load_dataset(infile)
-        table=Path(saved.land_ref_spectra_filename.item())
+        table=land_spectrum_path(saved)
         self.assertEqual(table.parent,outdir)
         self.assertTrue(table.exists())
         self.assertFalse(list(work.iterdir()))
@@ -200,7 +235,14 @@ class LandInputSolver(unittest.TestCase):
                             infile=saved/original.name
                             outfile=Path(xr.load_dataset(infile).OUTFILE.item())
                         else:
-                            write_pace_input(infile,settings)
+                            write_pace_input(infile,settings.assign_coords(OUTFILE=outfile.name))
+                            moved=directory/label
+                            moved.mkdir()
+                            table=infile.with_suffix('.land.txt')
+                            shutil.move(table,moved/table.name)
+                            shutil.move(infile,moved/infile.name)
+                            infile=moved/infile.name
+                            outfile=moved/outfile.name
                         log=directory/(label+'.log')
                         with log.open('w') as stream:
                             result=subprocess.run([os.environ['RTSOS_PACE_EXECUTABLE'],str(infile)],

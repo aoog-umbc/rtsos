@@ -24,7 +24,7 @@ from .core import Program
 from .parameters import Parameters as P
 from .pace_input import (
     HDF5_INPUT_FORMATS, NAMED_INPUT_FORMATS, LAND_SPECTRAL_DIM, prepare_pace_input, write_pace_input,
-    embed_land_spectrum, write_land_spectrum_text,
+    embed_land_spectrum, write_land_spectrum_text, land_spectrum_path,
 )
 
 
@@ -87,7 +87,7 @@ class PACE(Program):
         if infile.suffix.lower().lstrip('.') in HDF5_INPUT_FORMATS:
             scene = xr.load_dataset(infile, engine='netcdf4')
             if scene.OCEAN_CASE_SELECT.item() < 0:
-                source = Path(scene.land_ref_spectra_filename.item())
+                source = land_spectrum_path(scene)
                 table = (directory / infile.with_suffix('.land.txt').name).resolve()
                 if source.resolve() != table:
                     copy(source, table)

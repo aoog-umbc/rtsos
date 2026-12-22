@@ -172,7 +172,7 @@ wind_vector = None  # e.g. (0.5, 0.8660254)
 
 # Wrapper-compatible NetCDF4/HDF5 ('h5', 'hdf5', or 'nc') or heritage text ('txt').
 # NetCDF4/HDF5 uses the wrapper's xarray and netCDF4 dependencies.
-input_format = 'h5'  # 'nml' writes readable NAMELIST; 'txt' retains positional text
+input_format = 'nml'  # 'nml' writes readable NAMELIST; 'txt' retains positional text
 
 # Stable IDs from your saved case list; increment case_id for different settings.
 # Produces input_ps_ocean_000001.h5, output_ps_ocean_000001.h5, and manifest_ocean.csv.

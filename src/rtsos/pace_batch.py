@@ -135,7 +135,7 @@ def write_batch_input(parameters, *, batch_id, case_id, input_format="h5",
     scene = scene.assign_coords(Simulator_Version=simulator_version)
     checksum = configuration_sha256(scene)
     scene = scene.assign_coords(
-        Batch_ID=batch, Case_ID=case, Input_File=str(input_path), OUTFILE=str(output_path),
+        Batch_ID=batch, Case_ID=case, Input_File=str(input_path), OUTFILE=output_name.name,
         Config_SHA256=checksum, Case_Description=str(description),
     )
     ocean = scene.OCEAN_CASE_SELECT.item() >= 0
@@ -162,6 +162,16 @@ def write_batch_input(parameters, *, batch_id, case_id, input_format="h5",
             raise FileExistsError(f"Output exists without a matching manifest record: {output_path}")
         if input_path.suffix.lower() == '.nml':
             files = namelist_input_files(input_path, scene)
+            if input_path.exists() and input_path.read_text(encoding='utf-8') != files[input_path]:
+                # Earlier generators stored an absolute destination. Accept an
+                # otherwise identical existing case, including its older comment
+                # header, without rewriting the input. Compare all group contents.
+                legacy = namelist_input_files(input_path, scene.assign_coords(OUTFILE=str(output_path)))
+                actual = input_path.read_text(encoding='utf-8')
+                body = actual.partition('&RTSOS_INPUT')[2]
+                if body and body in (files[input_path].partition('&RTSOS_INPUT')[2],
+                                     legacy[input_path].partition('&RTSOS_INPUT')[2]):
+                    files[input_path] = actual
             # Include the readable land spectrum in the reuse checks.
             for path, text in files.items():
                 if path.exists() and path.read_text(encoding='utf-8') != text:
@@ -178,13 +188,17 @@ def write_batch_input(parameters, *, batch_id, case_id, input_format="h5",
                     Path(temporary).unlink(missing_ok=True)
         elif input_path.exists():
             existing = xr.load_dataset(input_path, engine="netcdf4")
-            identities = ("Batch_ID", "Case_ID", "Input_File", "OUTFILE", "Config_SHA256")
+            identities = ("Batch_ID", "Case_ID", "Input_File", "Config_SHA256")
             try:
                 existing_checksum = configuration_sha256(existing)
             except (OSError, ValueError) as error:
                 raise ValueError(f"Existing land input cannot be verified for case {batch}/{case}") from error
+            existing_output = Path(existing.OUTFILE.item()) if 'OUTFILE' in existing else None
+            if existing_output is not None and not existing_output.is_absolute():
+                existing_output = input_path.parent / existing_output
             if (any(name not in existing or existing[name].item() != scene[name].item() for name in identities)
-                    or existing_checksum != checksum):
+                    or existing_checksum != checksum or existing_output is None
+                    or existing_output.resolve() != output_path):
                 raise ValueError(f"Existing input differs from case {batch}/{case}; choose another case_id")
         else:
             stored, companions = external_land_spectrum(input_path, scene)

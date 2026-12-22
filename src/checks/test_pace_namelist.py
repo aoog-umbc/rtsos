@@ -194,7 +194,7 @@ aux_dir='./Data with spaces/it''s here/'
         infile,_=write()
         sidecar=infile.with_suffix('.land.txt')
         self.assertTrue(sidecar.exists())
-        self.assertIn(str(sidecar),self.parse(path=infile))
+        self.assertIn(sidecar.name,self.parse(path=infile))
         arrays=read_land_spectrum(sidecar)
         np.testing.assert_array_equal(arrays['land_wavelength_nm'],[350.,1000.])
         before=sidecar.stat().st_mtime_ns

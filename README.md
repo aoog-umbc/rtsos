@@ -274,7 +274,10 @@ manifest_fwc_sweep.csv
 ```
 
 Choose IDs from a saved case list and set `output_dir` to the batch directory.
-Wind direction and whitecap coverage do not change these filenames. Numeric case
+The input stores the output basename in `OUTFILE`; the rebuilt simulator resolves
+it relative to the input file's directory. The output therefore stays beside the
+input when launched from another directory or after the input is moved. Explicit
+absolute output paths remain supported. Wind direction and whitecap coverage do not change these filenames. Numeric case
 IDs are padded to six digits; string IDs such as `'baseline'` are also supported.
 `input_format = 'nc'` changes only the input extension; `input_format = 'nml'`
 writes a readable Fortran NAMELIST. Simulator outputs remain `.h5`. Heritage text input retains the historical descriptive naming convention.
@@ -330,8 +333,8 @@ input_path = land.pace_land_input_writer(
 ```
 
 This writes `land_runs/input_ps_land_sweep_000001.h5` and
-`land_runs/manifest_land_sweep.csv`, with `OUTFILE` pointing to
-`land_runs/output_ps_land_sweep_000001.h5`. The seven-column surface table is
+`land_runs/manifest_land_sweep.csv`, with `OUTFILE='output_ps_land_sweep_000001.h5'`
+resolved beside the input as `land_runs/output_ps_land_sweep_000001.h5`. The seven-column surface table is
 `land_runs/input_ps_land_sweep_000001.land.txt`; the input contains its filename. Changing the surface model, its spectral coefficients, or
 other settings requires another case ID. Importing either generator creates no
 files, so it can be used from a batch driver.
@@ -464,9 +467,10 @@ show the selected project environment. For an ocean input, run
 
 New HDF5/NetCDF4 and NAMELIST land inputs store `land_ref_spectra_filename`
 and use the same seven-column text spectrum. The generator writes the spectrum
-to `<input-stem>.land.txt`; a supplied source table can be reused across scenes.
-Keep the input and spectrum together and update the reference path when moving
-them. Older embedded HDF5/NetCDF4 inputs remain readable. See the
+to `<input-stem>.land.txt` beside the input and stores only its basename. A source
+table elsewhere is copied into the input directory; local tables can be reused.
+Keep the input and spectrum together when moving them; relative spectrum and
+output references are resolved from the input directory by the rebuilt reader. Older embedded HDF5/NetCDF4 inputs remain readable. See the
 [land spectrum guide](Documentation/pace_ocean_optics.md#land-surface-spectra).
 
 The generators default to `input_format = 'h5'` and write a NetCDF4/HDF5 parameter

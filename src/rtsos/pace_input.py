@@ -127,9 +127,11 @@ def prepare_pace_input(parameters, wind_vector=None,
     if isinstance(parameters, xr.Dataset):
         source = parameters.variables
         global_attrs = parameters.attrs.copy()
+        source_encoding = parameters.encoding.copy()
     else:
         source = parameters
         global_attrs = {}
+        source_encoding = {}
     coords = {}
     spectrum = {}
     metadata = {item.name: dict(item.metadata) for item in fields(Parameters)}
@@ -226,6 +228,7 @@ def prepare_pace_input(parameters, wind_vector=None,
         long_name='Wind direction toward which the wind blows',
         comment='Counterclockwise from viewing azimuth zero; NaN selects isotropic glint.',
     )
+    scene.encoding.update(source_encoding)
     return scene
 
 
@@ -269,7 +272,8 @@ def namelist_input_files(filename, parameters, **kwargs):
     """
     filename = Path(filename)
     scene, files = external_land_spectrum(filename, prepare_pace_input(parameters, **kwargs))
-    lines = ['! PACE single-scene input. Relative paths use the process working directory.',
+    lines = ['! PACE input. Relative OUTFILE and land spectrum paths use the input directory.',
+             '! Relative auxiliary paths use the process working directory.',
              '! Numeric switches use 0/1; SUN_GLINT_FLAG=0 includes glint.',
              '! Omit Wind_Direction for isotropic glint. Edit paths when moving this scene.',
              '&RTSOS_INPUT']
@@ -349,6 +353,18 @@ def read_land_spectrum(filename):
     return validate_land_spectrum(dict(zip(LAND_SPECTRAL_NAMES, table.T)))
 
 
+def land_spectrum_path(scene):
+    """Resolve a table beside a loaded input; in-memory source paths use cwd."""
+    value = str(scene.get('land_ref_spectra_filename', xr.DataArray('')).item())
+    if not value:
+        raise ValueError('Land case requires land_ref_spectra_filename')
+    path = Path(value)
+    origin = scene.encoding.get('source')
+    if not path.is_absolute() and origin:
+        path = Path(origin).resolve().parent / path
+    return path.resolve()
+
+
 def embed_land_spectrum(scene, *, validate_reference=False):
     """Materialize arrays for identity, validation and older embedded inputs.
 
@@ -361,11 +377,13 @@ def embed_land_spectrum(scene, *, validate_reference=False):
     if LAND_SPECTRAL_DIM not in scene:
         if not source:
             raise ValueError('Land cases require embedded spectral arrays or land_ref_spectra_filename')
-        spectrum = read_land_spectrum(source)
-        scene = prepare_pace_input(dict(scene.variables, **spectrum)).assign_attrs(scene.attrs)
+        spectrum = read_land_spectrum(land_spectrum_path(scene))
+        materialized = prepare_pace_input(dict(scene.variables, **spectrum)).assign_attrs(scene.attrs)
+        materialized.encoding.update(scene.encoding)
+        scene = materialized
         scene.attrs['land_spectrum_source'] = source
     elif source and validate_reference:
-        referenced = read_land_spectrum(source)
+        referenced = read_land_spectrum(land_spectrum_path(scene))
         arrays = validate_land_spectrum({name: scene[name] for name in LAND_SPECTRAL_NAMES})
         if any(not np.array_equal(arrays[name], referenced[name]) for name in LAND_SPECTRAL_NAMES):
             raise ValueError('Land spectral arrays conflict with land_ref_spectra_filename')
@@ -375,19 +393,23 @@ def embed_land_spectrum(scene, *, validate_reference=False):
 def external_land_spectrum(filename, scene):
     """Return a filename-only scene and any companion table that must be written.
 
-    An explicit source table is validated and reused without modification.
-    Array-only scenes generate the same companion basename for all named formats.
-    References are absolute, matching the established NAMELIST path convention.
+    Every new input references a table in its own directory by basename. A source
+    elsewhere is copied to a companion table; a source already beside the input
+    is reused. The original source is never modified.
     """
     if scene.OCEAN_CASE_SELECT.item() >= 0:
         return scene, {}
     source = str(scene.get('land_ref_spectra_filename', xr.DataArray('')).item())
     materialized = embed_land_spectrum(scene, validate_reference=True)
-    table = Path(source).resolve() if source else Path(filename).with_suffix('.land.txt').resolve()
+    target = Path(filename).resolve()
+    source_path = land_spectrum_path(scene) if source else None
+    local_source = source_path is not None and source_path.parent == target.parent
+    table = source_path if local_source else target.with_suffix('.land.txt')
     if len(str(table).encode('utf-8')) > 359:
         raise ValueError('Land spectrum path must fit the solver filename buffer')
-    companions = {} if source else {table: land_spectrum_text(materialized)}
-    stored = materialized.drop_dims(LAND_SPECTRAL_DIM).assign_coords(land_ref_spectra_filename=str(table))
+    companions = {} if local_source else {table: land_spectrum_text(materialized)}
+    stored = materialized.drop_dims(LAND_SPECTRAL_DIM).assign_coords(land_ref_spectra_filename=table.name)
+    stored.encoding['source'] = str(target)
     return stored, companions
 
 

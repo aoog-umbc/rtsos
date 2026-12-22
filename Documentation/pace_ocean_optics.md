@@ -184,9 +184,10 @@ text file does not convert it to a land input.
 
 The Python wrapper now uses named NetCDF4/HDF5 inputs for both ocean and land.
 For a land run, set the negative selector and supply `land_ref_spectra_filename`.
-The shared writer validates the text table and reuses it without modification.
-Array inputs remain supported: the writer exports them into a companion table
-and stores only that filename in the executable scene. The wrapper treats
+The shared writer validates the text table and keeps a copy beside each input.
+A table already in the input directory is reused without modification. Array
+inputs are exported into a companion table. Only its basename is stored in the
+executable scene. The wrapper treats
 `land_wavelength_nm` as a spectral-table dimension, not a parameter-sweep dimension.
 
 All choices still require the main RTSOS auxiliary files, atmosphere profile, and
@@ -209,6 +210,17 @@ The executable selects its reader from the filename. `.h5`, `.hdf5`, `.hdf`, and
 extensionless inputs, retain the heritage positional text reader. That reader is now isolated in
 `READ_PACE_TEXT`; named input is handled by `READ_PACE_HDF5`.
 Older plain HDF5 scene files remain supported by the executable.
+
+Relative `OUTFILE` values are resolved against the **input file's directory** in
+all scene formats. Newly generated ocean and land batch inputs store only the
+output basename. For example, `scenes/input_ps_ocean_000002.nml` with
+`OUTFILE='output_ps_ocean_000002.h5'` writes `scenes/output_ps_ocean_000002.h5`,
+regardless of the directory from which the executable is launched. Moving that
+input moves the destination of its relative output reference. An explicit
+absolute `OUTFILE` remains an override. Older batch inputs with matching absolute
+references can still be reused without being rewritten. Rebuild PACE to use the
+new relative-output behavior; earlier executables interpreted relative outputs
+from the process working directory.
 
 All three standalone generators in `test/PACE_Simulator/python_script/` support:
 
@@ -260,14 +272,15 @@ blows-toward convention as HDF5. The legacy `Wind_X`/`Wind_Y` unit-vector pair i
 also supported; supply both, and keep them consistent with an angle if supplied.
 Whitecap controls use the same wind-derived/prescribed selection as HDF5.
 
-Relative paths use the **process working directory**, as with existing scene
-formats. The NAMELIST reader supplies a missing final directory separator for
+Relative `OUTFILE` and `land_ref_spectra_filename` paths use the **input file's
+directory**. Other relative paths use the **process working directory**. The NAMELIST reader supplies a missing final directory separator for
 `Aux_Dir` and `Atmos_Dir`. Set these paths for each machine. Land scenes require
 `land_ref_spectra_filename`, pointing to the existing seven-column text table.
 The shared writer exports in-memory land arrays into `<input-stem>.land.txt`
-and references its absolute path in NAMELIST, NetCDF4 and HDF5 alike. An explicit
-`land_ref_spectra_filename` is reused without generating another table. Move the
-pair together and update that path when relocating it.
+and stores only the filename in NAMELIST, NetCDF4 and HDF5 alike. A source table
+outside the input directory is copied there; a source already in that directory
+is reused. Move the input and its spectrum together; their relative reference
+remains valid when launched from another directory.
 
 Set `input_format = 'nml'` in any standalone generator. Ocean and land batch names
 remain predictable, e.g. `input_ps_ocean_000001.nml` and `output_ps_ocean_000001.h5`,
@@ -336,9 +349,10 @@ The Fortran external-file reader and its interpolation are unchanged.
 ### Land surface spectra
 
 New `.h5`, `.nc`, and `.nml` land inputs store **only**
-`land_ref_spectra_filename` for the surface spectrum. A table supplied by filename
-is validated and reused without rewriting it. When the Python API or generator
-supplies arrays, the shared writer creates `<input-stem>.land.txt` beside the scene.
+`land_ref_spectra_filename` for the surface spectrum. The table is always kept in
+the input directory, and only its basename is stored in the input. A supplied
+table elsewhere is copied to `<input-stem>.land.txt`; a table already beside the
+input is reused. Array inputs create the same companion table.
 The file has a header, a wavelength count, and seven columns:
 
 ```text
@@ -365,26 +379,30 @@ Use at least two rows, finite values, and a positive, strictly monotonic wavelen
 grid. Retain numeric placeholders for columns unused by the selected model.
 Existing interpolation and surface-model calculations are unchanged.
 
-References written by the shared writer are absolute, consistently across formats.
-Relative paths supplied manually use the process working directory. When moving
-inputs, copy their tables and update the paths. To inspect a new input:
+References written by the shared writer are basenames, consistently across formats.
+The reader resolves them against the input file's directory, like `OUTFILE`.
+Move the input and table together without editing their reference. An older
+absolute reference remains supported; replace its directory prefix with just the
+filename when relocating an existing pair. Python in-memory source filenames are
+read from the working directory; loaded NetCDF inputs retain their own directory
+as the base for relative references. To inspect a new input:
 
 ```python
 import xarray as xr
-from rtsos.pace_input import read_land_spectrum
+from rtsos.pace_input import read_land_spectrum, land_spectrum_path
 
 scene = xr.load_dataset("input.nc")
-filename = scene.land_ref_spectra_filename.item()
-print(filename)
-print(read_land_spectrum(filename))
+print(scene.land_ref_spectra_filename.item())
+print(read_land_spectrum(land_spectrum_path(scene)))
 ```
 
 For batch generation, the configuration fingerprint covers the actual spectral
 values, regardless of whether the source was arrays or a file. Editing a shared
 table therefore requires another case ID. Existing embedded batch inputs can be
 reused without rewriting them. The wrapper archives each generated land input
-with a copy of its table and updates the saved paths, so they survive removal of
-the temporary run directory. Other auxiliary data, including snow BRDF and aerosol
+with a copy of its table and a relative spectrum reference, so they survive
+removal of the temporary run directory. Rebuild PACE to resolve relative spectrum
+paths from the input directory. Other auxiliary data, including snow BRDF and aerosol
 phase-matrix tables, retain their existing external-data requirements.
 
 Run the focused regressions with:

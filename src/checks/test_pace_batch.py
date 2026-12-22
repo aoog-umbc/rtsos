@@ -69,7 +69,7 @@ class BatchInputs(unittest.TestCase):
             scene = xr.load_dataset(infile)
             self.assertEqual(scene.Case_ID.item(), f"{case:06d}")
             self.assertEqual(scene.Batch_ID.item(), "fwc_sweep")
-            self.assertEqual(scene.OUTFILE.item(), str(outfile))
+            self.assertEqual(scene.OUTFILE.item(), outfile.name)
             self.assertEqual(scene.Input_File.item(), str(infile))
             self.assertEqual(scene.Config_SHA256.item(), configuration_sha256(scene))
             self.assertAlmostEqual(scene.Wind_Direction.item(), 60.0, places=5)
@@ -155,6 +155,7 @@ class BatchInputs(unittest.TestCase):
         source = scripts / "pace_simulator_twolayer_inputfile_ocean.py"
         code = (
             "import pace_simulator_twolayer_inputfile_ocean as ocean\n"
+            "ocean.input_format = 'h5'\n"
             "from pathlib import Path\n"
             "assert not tuple(Path('.').iterdir()), 'import generated files'\n"
             "ocean.wind_vector = (0.5, 0.8660254)\n"
@@ -203,8 +204,8 @@ class BatchInputs(unittest.TestCase):
                         "scene = xr.load_dataset(infile)\n"
                         "assert scene.Case_ID.item() == '000042'\n"
                         "assert scene.Batch_ID.item() == 'land_cases'\n"
-                        "from rtsos.pace_input import read_land_spectrum\n"
-                        "spectrum = read_land_spectrum(scene.land_ref_spectra_filename.item())\n"
+                        "from rtsos.pace_input import read_land_spectrum, land_spectrum_path\n"
+                        "spectrum = read_land_spectrum(land_spectrum_path(scene))\n"
                         "for name, value in [('land_wavelength_nm', land.wavelength_land_ref), "
                         "('land_fiso', land.fiso), ('land_fvol', land.fvol), ('land_fgeo', land.fgeo), "
                         "('land_Bpol', land.Bpol), ('land_n_real', land.NMBRE), ('land_n_imag', land.NMBIM)]:\n"
@@ -216,9 +217,9 @@ class BatchInputs(unittest.TestCase):
                     scene = xr.load_dataset(infile)
                     self.assertEqual(scene.OCEAN_CASE_SELECT.item(), (-200, -201, -202, -203)[surface])
                     self.assertEqual(scene.Config_SHA256.item(), configuration_sha256(scene))
-                    self.assertEqual(scene.OUTFILE.item(), str(directory / "output_ps_land_cases_000042.h5"))
+                    self.assertEqual(scene.OUTFILE.item(), "output_ps_land_cases_000042.h5")
                     self.assertEqual(scene.land_ref_spectra_filename.item(),
-                                     str(directory / "input_ps_land_cases_000042.land.txt"))
+                                     "input_ps_land_cases_000042.land.txt")
                     self.assertFalse(tuple(directory.glob("land_ref_spectra*")))
                     with (directory / "manifest_land_cases.csv").open(newline="") as stream:
                         rows = list(csv.DictReader(stream))
@@ -230,6 +231,7 @@ class BatchInputs(unittest.TestCase):
 
     def test_land_surface_changes_require_another_id(self):
         self.run_land_generator(
+            "land.input_format = 'h5'\n"
             "import csv, xarray as xr\n"
             "def write(case):\n"
             "    return Path(land.pace_land_input_writer(land.filestrbase, land.ipss, land.icase, batch_id='surface', case_id=case))\n"
@@ -267,6 +269,7 @@ class BatchInputs(unittest.TestCase):
                          "Set RTSOS_PACE_EXECUTABLE and RTSOS_DATA_DIR for the land solver check")
     def test_land_solver_records_provenance(self):
         self.run_land_generator(
+            "land.input_format = 'h5'\n"
             "import os\n"
             "land.aux_dir = str(Path(os.environ['RTSOS_DATA_DIR']).resolve()) + '/'\n"
             "land.gas_absorption_coeff_dir = str(Path(os.environ.get('RTSOS_GAS_DIR', os.environ['RTSOS_DATA_DIR'])).resolve()) + '/'\n"

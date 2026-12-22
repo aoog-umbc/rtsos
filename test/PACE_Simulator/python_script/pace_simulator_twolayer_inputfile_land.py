@@ -149,7 +149,7 @@ wndspd=5.0 #only used for file consistency
 
 # Wrapper-compatible NetCDF4/HDF5 ('h5', 'hdf5', or 'nc') or heritage text ('txt').
 # NetCDF4/HDF5 uses the wrapper's xarray and netCDF4 dependencies.
-input_format = 'h5'  # 'nml' writes readable NAMELIST; 'txt' retains positional text
+input_format = 'nml'  # 'nml' writes readable NAMELIST; 'txt' retains positional text
 
 # Stable IDs from your saved case list; assign another case_id for different settings.
 # Produces input_ps_land_000001.h5, output_ps_land_000001.h5, and manifest_land.csv.
