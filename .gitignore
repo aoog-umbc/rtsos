@@ -67,3 +67,9 @@ __pycache__/
 
 # Include the hygroscopic-growth regression checks.
 !/src/checks/test_hygroscopic_growth.py
+
+# Include the PACE NAMELIST input regression checks.
+!/src/checks/test_pace_namelist.py
+
+# Include the PACE external land-spectrum regression checks.
+!/src/checks/test_pace_land_input.py

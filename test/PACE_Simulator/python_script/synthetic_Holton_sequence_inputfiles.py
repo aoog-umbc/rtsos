@@ -1,7 +1,7 @@
 import numpy as np
 import random
 import sys
-from pace_input_io import input_filename, write_hdf5_input
+from pace_input_io import input_filename, write_pace_input
 
 def input_writer(filestrbase,chla,iaerosol,irh,theta0,tau_ref_hi):
     # Distinguish directional runs while preserving legacy names when omitted.
@@ -9,7 +9,7 @@ def input_writer(filestrbase,chla,iaerosol,irh,theta0,tau_ref_hi):
         wind_x, wind_y = wind_vector
         filestrbase += f'_wind_{wind_x:.8g}_{wind_y:.8g}'
     fileinput, filestrbase = input_filename(filestrbase, input_format, use_user_whitecap_fraction, whitecap_fraction)
-    if input_format.lower().lstrip('.') in ('h5', 'hdf5', 'hdf', 'nc'):
+    if input_format.lower().lstrip('.') in ('h5', 'hdf5', 'hdf', 'nc', 'nml'):
         parameters = {
             'Wind_Speed': wndspd,
             'Solar_Zenith_Angle': theta0,
@@ -70,7 +70,7 @@ def input_writer(filestrbase,chla,iaerosol,irh,theta0,tau_ref_hi):
             'Aerosol_Phasematrix_File_Low': aerosol_phasematrix_file_low,
             'OUTFILE': 'output_ps_' + filestrbase,
         }
-        write_hdf5_input(fileinput, parameters, wind_vector=wind_vector,
+        write_pace_input(fileinput, parameters, wind_vector=wind_vector,
                          use_user_whitecap_fraction=use_user_whitecap_fraction,
                          whitecap_fraction=whitecap_fraction)
         return fileinput
@@ -181,7 +181,7 @@ wind_vector = None  # e.g. (0.5, 0.8660254)
 
 # Wrapper-compatible NetCDF4/HDF5 ('h5', 'hdf5', or 'nc') or heritage text ('txt').
 # NetCDF4/HDF5 uses the wrapper's xarray and netCDF4 dependencies.
-input_format = 'h5'
+input_format = 'h5'  # 'nml' writes readable NAMELIST; 'txt' retains positional text
 
 # Default False keeps FWC=2.95e-6*wndspd**3.52 and the current spectral foam albedo.
 # Set True to prescribe whitecap_fraction through the HDF5 input, independent

@@ -1,0 +1,74 @@
+! PACE scalar scene template. Run: rtsos_PACE_Simulator_DoubleK scene.nml
+! Copy this file, then edit paths and physical settings for your calculation.
+! Every active value below is also the default when that parameter is omitted.
+! Relative paths use the process working directory; directories may omit the final slash.
+! Numeric flags use 0/1. SUN_GLINT_FLAG=0 includes glint; 1 disables it.
+! Unknown parameter names and malformed values are errors. Names are case insensitive.
+! OUTFILE='' uses <input-stem>.outfile.h5; existing output files are not overwritten.
+! Omit Wind_Direction for isotropic glint, or specify degrees (blows toward, CCW from phi=0).
+! Land cases (-200 through -203) also require land_ref_spectra_filename (seven-column text).
+&RTSOS_INPUT
+  Input_Format_Version = 3
+  Wind_Speed = 5
+  Solar_Zenith_Angle = 20
+  wv_pace_ref = 532
+  tau_ref_hi = 0.1
+  height_particle_hi = 15
+  height_particle_variance_hi = 2
+  tau_ref_low = 0
+  height_particle_low = -1
+  height_particle_variance_low = -1
+  Aerosol_Model = -1
+  Aerosol_FMF = 0.3
+  Relative_Humidity = 0.3
+  OCEAN_CASE_SELECT = 1
+  albedo_ground = 0.3
+  water_depth_max = 200
+  chla = 0.03
+  phytoplankton_index_refraction = 1.02
+  phytoplankton_spectral_slope = 3
+  sediment_sample_num = 1
+  sediment_spectral_slope = 4
+  sediment_concentration = 0
+  adg440 = 1
+  bbp660_BackscatterCoeff = 0.05
+  Bp660_BackscatterFraction = 0.01
+  Sdg = 0.015
+  Sbp = 0.3
+  S_Bp = 0.01
+  ncolinput = 40
+  nquadainput = 40
+  nquadoinput = 60
+  MAXMORDINPUT = 40
+  NTHETAV = 36
+  NPHIV = 19
+  CHLA_HOMOGENEITY = 1
+  OCEAN_RAMAN_FLAG = 1
+  OCEAN_FCHLA_FLAG = 1
+  OCEAN_FCDOM_FLAG = 1
+  ap_select = 1
+  MONOCHROMATIC_FLAG = 0
+  hyspectral_flag = 0
+  NonPhotochemicalQuenching_FLAG = 0
+  OCEAN_PHMX_ONE = 1
+  ATMOS_ZERO = 0
+  SUN_GLINT_FLAG = 0
+  gas_abs_flag = 1
+  OZONE_COLUMN_DobsonUnit = 345.66
+  H2O_COLUMN = 1.4387
+  NO2_COLUMN_DobsonUnit = 0.2075
+  Pressure_Surface_mb = 1013
+  WAVEBAND_SEG_FLAG = 0
+  AirSensor_Height = 2.2
+  pss_flag = 0
+  Aux_Dir = './Data/'
+  Atmos_Dir = './Gas_Absorption_Coefficients/'
+  CFILE_AP = 'afglus.dat'
+  Aerosol_Phasematrix_File_Hi = ''
+  Aerosol_Phasematrix_File_Low = ''
+  OUTFILE = ''
+  Use_User_Whitecap_Fraction = 0
+  Whitecap_Fraction = 0.01
+  ! Wind_Direction = 60.0
+  land_ref_spectra_filename = ''
+/

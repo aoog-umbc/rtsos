@@ -448,7 +448,9 @@ FWC_INPUT=0.0D0
 WIND_VECTOR_PRESENT=.FALSE.
 WIND_X=0.0D0
 WIND_Y=0.0D0
-IF(IS_HDF5_INPUT(INFILE))THEN
+IF(IS_NAMELIST_INPUT(INFILE))THEN
+  CALL READ_PACE_NAMELIST(INFILE)
+ELSE IF(IS_HDF5_INPUT(INFILE))THEN
   CALL READ_PACE_HDF5(INFILE)
 ELSE
   CALL READ_PACE_TEXT(INFILE)
@@ -513,7 +515,11 @@ ENDIF
 ! check file existance
 
 INTTMP=len_trim(OUTFILE)
-IF(OUTFILE(INTTMP-2:INTTMP) .ne. '.h5') OUTFILE=TRIM(OUTFILE)//'.h5'
+IF(INTTMP<3)THEN
+  OUTFILE=TRIM(OUTFILE)//'.h5'
+ELSE IF(OUTFILE(INTTMP-2:INTTMP) .ne. '.h5')THEN
+  OUTFILE=TRIM(OUTFILE)//'.h5'
+ENDIF
 WRITE(*,*)'OUTPUT FILE IS:',OUTFILE
 
 INQUIRE(FILE=OUTFILE, EXIST=file_e)
@@ -1726,11 +1732,180 @@ CALL h5dclose_f(dset,err)
 CALL CHECK_HDF5(err,'close spectral dataset',name)
 END SUBROUTINE H5_READ_VECTOR
 
+SUBROUTINE READ_PACE_NAMELIST(filename)
+USE PACE_NAMELIST_INPUT, ONLY : PACE_NAMELIST_CONFIG,READ_PACE_NAMELIST_FILE
+CHARACTER(LEN=*),INTENT(IN) :: filename
+TYPE(PACE_NAMELIST_CONFIG) :: config
+CALL READ_PACE_NAMELIST_FILE(filename,config)
+IF(LEN_TRIM(config%Batch_ID)>LEN(RUN_BATCH_ID)) &
+    CALL INPUT_ERROR('Batch_ID is too long')
+RUN_BATCH_ID=config%Batch_ID
+IF(LEN_TRIM(config%Case_ID)>LEN(RUN_CASE_ID)) &
+    CALL INPUT_ERROR('Case_ID is too long')
+RUN_CASE_ID=config%Case_ID
+IF(LEN_TRIM(config%Config_SHA256)>LEN(RUN_CONFIG_SHA256)) &
+    CALL INPUT_ERROR('Config_SHA256 is too long')
+RUN_CONFIG_SHA256=config%Config_SHA256
+IF(LEN_TRIM(config%Simulator_Version)>LEN(RUN_SIMULATOR_VERSION)) &
+    CALL INPUT_ERROR('Simulator_Version is too long')
+RUN_SIMULATOR_VERSION=config%Simulator_Version
+WNDSPD=config%Wind_Speed
+THETA0=config%Solar_Zenith_Angle
+WV_PACE_REF=config%wv_pace_ref
+TAU_REF(1)=config%tau_ref_hi
+Height_Particle(1)=config%height_particle_hi
+Height_Variance_Particle(1)=config%height_particle_variance_hi
+TAU_REF(2)=config%tau_ref_low
+Height_Particle(2)=config%height_particle_low
+Height_Variance_Particle(2)=config%height_particle_variance_low
+IAEROSOL=config%Aerosol_Model
+AeroFMF=config%Aerosol_FMF
+RH_simu=config%Relative_Humidity
+OCEAN_CASE_SELECT=config%OCEAN_CASE_SELECT
+IF(OCEAN_CASE_SELECT>=0)LBDO_LD=config%albedo_ground
+IF(OCEAN_CASE_SELECT>=0)WATER_DEPTH_MAX=config%water_depth_max
+IF(OCEAN_CASE_SELECT>=0)CHLa=config%chla
+IF(OCEAN_CASE_SELECT>=0)PHYTOPLANKTON_INDEX_REFRACTION=config%phytoplankton_index_refraction
+IF(OCEAN_CASE_SELECT>=0)PHYTOPLANKTON_SPECTRAL_SLOPE=config%phytoplankton_spectral_slope
+IF(OCEAN_CASE_SELECT>=0)SEDIMENT_SAMPLE_NUM=config%sediment_sample_num
+IF(OCEAN_CASE_SELECT>=0)SEDIMENT_SPECTRAL_SLOPE=config%sediment_spectral_slope
+IF(OCEAN_CASE_SELECT>=0)SEDIMENT_CONCENTRATION=config%sediment_concentration
+IF(OCEAN_CASE_SELECT>=0)adg440_Case3=config%adg440
+IF(OCEAN_CASE_SELECT>=0)bbp660_Case3=config%bbp660_BackscatterCoeff
+IF(OCEAN_CASE_SELECT>=0)Bp660_backscatteringfraction_Case3=config%Bp660_BackscatterFraction
+IF(OCEAN_CASE_SELECT>=0)Sdg_Case3=config%Sdg
+IF(OCEAN_CASE_SELECT>=0)Sbp_Case3=config%Sbp
+IF(OCEAN_CASE_SELECT>=0)S_Bp_Case3=config%S_Bp
+NCOLINPUT=config%ncolinput
+NQUADAINPUT=config%nquadainput
+NQUADOINPUT=config%nquadoinput
+MAXMORDINPUT_SAVE=config%MAXMORDINPUT
+NTHETAOUT=config%NTHETAV
+NPHIOUT=config%NPHIV
+IF(OCEAN_CASE_SELECT>=0)CHLA_HOMOGENEITY=config%CHLA_HOMOGENEITY/=0
+IF(OCEAN_CASE_SELECT>=0)OCEAN_RAMAN_FLAG=config%OCEAN_RAMAN_FLAG/=0
+IF(OCEAN_CASE_SELECT>=0)OCEAN_FCHLA_FLAG=config%OCEAN_FCHLA_FLAG/=0
+IF(OCEAN_CASE_SELECT>=0)OCEAN_FCDOM_FLAG=config%OCEAN_FCDOM_FLAG/=0
+IF(OCEAN_CASE_SELECT>=0)AP_SELECT=config%ap_select
+MONOCHROMATIC_FLAG=config%MONOCHROMATIC_FLAG/=0
+HYSPECTRAL_FLAG=config%hyspectral_flag/=0
+IF(OCEAN_CASE_SELECT>=0)NPQ_FLAG=config%NonPhotochemicalQuenching_FLAG/=0
+IF(OCEAN_CASE_SELECT>=0)OCEAN_PHMX_ONE=config%OCEAN_PHMX_ONE/=0
+ATMOS_ZERO=config%ATMOS_ZERO/=0
+GAS_ABS_FLAG=config%gas_abs_flag/=0
+OZONE_COLUMN=config%OZONE_COLUMN_DobsonUnit
+H2O_COLUMN=config%H2O_COLUMN
+NO2_COLUMN=config%NO2_COLUMN_DobsonUnit
+PRESSURE_SURFACE=config%Pressure_Surface_mb
+WV_SEG_FLAG=config%WAVEBAND_SEG_FLAG
+AirSensor_Height=config%AirSensor_Height
+PSEUDO_SPHERICAL_SHELL=config%pss_flag/=0
+IF(LEN_TRIM(config%Aux_Dir)>LEN(aux_dir)) &
+    CALL INPUT_ERROR('Aux_Dir is too long')
+aux_dir=config%Aux_Dir
+IF(LEN_TRIM(config%Atmos_Dir)>LEN(atmos_dir)) &
+    CALL INPUT_ERROR('Atmos_Dir is too long')
+atmos_dir=config%Atmos_Dir
+IF(LEN_TRIM(config%CFILE_AP)>LEN(CFILE_AP)) &
+    CALL INPUT_ERROR('CFILE_AP is too long')
+CFILE_AP=config%CFILE_AP
+IF(LEN_TRIM(config%Aerosol_Phasematrix_File_Hi)>LEN(CFILE_AEROSOLS(1))) &
+    CALL INPUT_ERROR('Aerosol_Phasematrix_File_Hi is too long')
+CFILE_AEROSOLS(1)=config%Aerosol_Phasematrix_File_Hi
+IF(LEN_TRIM(config%Aerosol_Phasematrix_File_Low)>LEN(CFILE_AEROSOLS(2))) &
+    CALL INPUT_ERROR('Aerosol_Phasematrix_File_Low is too long')
+CFILE_AEROSOLS(2)=config%Aerosol_Phasematrix_File_Low
+IF(LEN_TRIM(config%land_ref_spectra_filename)>LEN(land_ref_spectra_filename)) &
+    CALL INPUT_ERROR('land_ref_spectra_filename is too long')
+land_ref_spectra_filename=config%land_ref_spectra_filename
+IF(OCEAN_CASE_SELECT>=0)SUNGLINT_INPUT=config%SUN_GLINT_FLAG==0
+FWC_INPUT_PRESENT=config%Use_User_Whitecap_Fraction/=0
+FWC_INPUT=config%Whitecap_Fraction
+IF(LEN_TRIM(config%OUTFILE)>LEN(OUTFILE)) &
+    CALL INPUT_ERROR('OUTFILE is too long')
+OUTFILE=config%OUTFILE
+IF(LEN_TRIM(OUTFILE)==0)CALL DEFAULT_PACE_OUTFILE(filename)
+CALL ENSURE_DIRECTORY_SEPARATOR(aux_dir)
+CALL ENSURE_DIRECTORY_SEPARATOR(atmos_dir)
+IF(OCEAN_CASE_SELECT<0 .AND. LEN_TRIM(land_ref_spectra_filename)==0) &
+    CALL INPUT_ERROR('Land NAMELIST requires land_ref_spectra_filename')
+CALL VALIDATE_PACE_NAMED_CONTROLS
+WIND_X=config%Wind_X
+WIND_Y=config%Wind_Y
+CALL SET_PACE_WIND(config%Wind_Direction,.NOT.IEEE_IS_NAN(WIND_X),.NOT.IEEE_IS_NAN(WIND_Y))
+END SUBROUTINE READ_PACE_NAMELIST
+
+SUBROUTINE ENSURE_DIRECTORY_SEPARATOR(directory)
+CHARACTER(LEN=*),INTENT(INOUT) :: directory
+INTEGER :: n
+n=LEN_TRIM(directory)
+IF(n==0)CALL INPUT_ERROR('Aux_Dir and Atmos_Dir cannot be empty')
+IF(directory(n:n)/='/' .AND. IACHAR(directory(n:n))/=92)THEN
+  IF(n==LEN(directory))CALL INPUT_ERROR('Directory path is too long')
+  directory=TRIM(directory)//'/'
+ENDIF
+END SUBROUTINE ENSURE_DIRECTORY_SEPARATOR
+
+SUBROUTINE DEFAULT_PACE_OUTFILE(filename)
+CHARACTER(LEN=*),INTENT(IN) :: filename
+INTEGER :: dot
+dot=SCAN(TRIM(filename),'.',BACK=.TRUE.)
+IF(dot<2)dot=LEN_TRIM(filename)+1
+IF(dot-1+8>LEN(OUTFILE))CALL INPUT_ERROR('Default output filename is too long')
+OUTFILE=filename(:dot-1)//'.outfile'
+END SUBROUTINE DEFAULT_PACE_OUTFILE
+
+SUBROUTINE VALIDATE_PACE_NAMED_CONTROLS
+SPHERICAL_SHELL_SINGLESCATTERING_CORRECTION=PSEUDO_SPHERICAL_SHELL
+IF(NCOLINPUT<1 .OR. NQUADAINPUT<1 .OR. NQUADOINPUT<1 .OR. &
+    NTHETAOUT<1 .OR. NPHIOUT<1)CALL INPUT_ERROR('Quadrature and angular counts must be positive')
+IF(WNDSPD<0.0D0)CALL INPUT_ERROR('Wind_Speed must be nonnegative')
+IF(FWC_INPUT_PRESENT)THEN
+  IF(OCEAN_CASE_SELECT<0)CALL INPUT_ERROR('Whitecap override requires an ocean case')
+  IF(.NOT.IEEE_IS_FINITE(FWC_INPUT) .OR. FWC_INPUT<0.0D0 .OR. FWC_INPUT>1.0D0) &
+      CALL INPUT_ERROR('Whitecap_Fraction must be finite and between 0 and 1')
+ENDIF
+END SUBROUTINE VALIDATE_PACE_NAMED_CONTROLS
+
+SUBROUTINE SET_PACE_WIND(direction,have_x,have_y)
+DOUBLE PRECISION,INTENT(IN) :: direction
+LOGICAL,INTENT(IN) :: have_x,have_y
+DOUBLE PRECISION :: wind_direction_norm,angle,direction_x,direction_y
+WIND_VECTOR_PRESENT=.FALSE.
+IF(have_x .NEQV. have_y)CALL INPUT_ERROR('Supply both Wind_X and Wind_Y')
+IF(have_x .AND. OCEAN_CASE_SELECT>=0)THEN
+  WIND_DIRECTION_NORM=NORM2((/WIND_X,WIND_Y/))
+  IF(.NOT.IEEE_IS_FINITE(WIND_DIRECTION_NORM))CALL INPUT_ERROR('Wind vector must be finite')
+  IF(ABS(WIND_DIRECTION_NORM-1.0D0)>WIND_NORM_TOL) &
+      CALL INPUT_ERROR('Wind_X and Wind_Y must have unit norm within 1e-6')
+  WIND_X=WIND_X/WIND_DIRECTION_NORM
+  WIND_Y=WIND_Y/WIND_DIRECTION_NORM
+  WIND_VECTOR_PRESENT=.TRUE.
+ENDIF
+IF(OCEAN_CASE_SELECT>=0 .AND. .NOT.IEEE_IS_NAN(direction))THEN
+  IF(.NOT.IEEE_IS_FINITE(direction))CALL INPUT_ERROR('Wind_Direction must be finite or omitted')
+  angle=MODULO(direction,360.0D0)*FACTOR
+  direction_x=COS(angle)
+  direction_y=SIN(angle)
+  IF(WIND_VECTOR_PRESENT)THEN
+    IF(NORM2((/WIND_X-direction_x,WIND_Y-direction_y/))>WIND_NORM_TOL) &
+        CALL INPUT_ERROR('Wind_Direction conflicts with Wind_X/Wind_Y')
+  ENDIF
+  WIND_X=direction_x
+  WIND_Y=direction_y
+  WIND_VECTOR_PRESENT=.TRUE.
+ENDIF
+IF(.NOT.WIND_VECTOR_PRESENT)THEN
+  WIND_X=0.0D0
+  WIND_Y=0.0D0
+ENDIF
+END SUBROUTINE SET_PACE_WIND
+
 SUBROUTINE READ_PACE_HDF5(filename)
 CHARACTER(LEN=*),INTENT(IN) :: filename
 INTEGER(HID_T) :: file
-INTEGER :: err,version,dot
-DOUBLE PRECISION :: direction,wind_direction_norm,direction_x,direction_y
+INTEGER :: err,version
+DOUBLE PRECISION :: direction
 LOGICAL :: have_x,have_y
 CALL h5open_f(err)
 CALL CHECK_HDF5(err,'initialize HDF5',filename)
@@ -1818,77 +1993,57 @@ IF(H5_HAS(file,'OUTFILE'))THEN
   CALL H5_READ_STRING(file,'OUTFILE',OUTFILE)
 ELSE
   ! A scalar wrapper input can also be run directly without an output override.
-  dot=SCAN(TRIM(filename),'.',BACK=.TRUE.)
-  IF(dot<2)dot=LEN_TRIM(filename)+1
-  IF(dot-1+8>LEN(OUTFILE))CALL INPUT_ERROR('Default output filename is too long')
-  OUTFILE=filename(:dot-1)//'.outfile'
+  CALL DEFAULT_PACE_OUTFILE(filename)
 ENDIF
 
-SPHERICAL_SHELL_SINGLESCATTERING_CORRECTION=PSEUDO_SPHERICAL_SHELL
-IF(NCOLINPUT<1 .OR. NQUADAINPUT<1 .OR. NQUADOINPUT<1 .OR. &
-    NTHETAOUT<1 .OR. NPHIOUT<1)CALL INPUT_ERROR('Quadrature and angular counts must be positive')
-IF(WNDSPD<0.0D0)CALL INPUT_ERROR('Wind_Speed must be nonnegative')
 IF(H5_HAS(file,'Use_User_Whitecap_Fraction')) &
   CALL H5_READ_FLAG(file,'Use_User_Whitecap_Fraction',FWC_INPUT_PRESENT)
-IF(FWC_INPUT_PRESENT)THEN
-  IF(OCEAN_CASE_SELECT<0)CALL INPUT_ERROR('Whitecap override requires an ocean case')
-  CALL H5_READ_REAL(file,'Whitecap_Fraction',FWC_INPUT)
-  IF(FWC_INPUT<0.0D0 .OR. FWC_INPUT>1.0D0) &
-    CALL INPUT_ERROR('Whitecap_Fraction must be between 0 and 1')
-ENDIF
+IF(FWC_INPUT_PRESENT)CALL H5_READ_REAL(file,'Whitecap_Fraction',FWC_INPUT)
+CALL VALIDATE_PACE_NAMED_CONTROLS
 have_x=H5_HAS(file,'Wind_X')
 have_y=H5_HAS(file,'Wind_Y')
-IF(have_x .NEQV. have_y)CALL INPUT_ERROR('Supply both Wind_X and Wind_Y')
-IF(have_x .AND. OCEAN_CASE_SELECT>=0)THEN
+IF(have_x .AND. have_y .AND. OCEAN_CASE_SELECT>=0)THEN
   CALL H5_READ_REAL(file,'Wind_X',WIND_X)
   CALL H5_READ_REAL(file,'Wind_Y',WIND_Y)
-  WIND_DIRECTION_NORM=NORM2((/WIND_X,WIND_Y/))
-  IF(.NOT.IEEE_IS_FINITE(WIND_DIRECTION_NORM))CALL INPUT_ERROR('Wind vector must be finite')
-  IF(ABS(WIND_DIRECTION_NORM-1.0D0)>WIND_NORM_TOL) &
-    CALL INPUT_ERROR('Wind_X and Wind_Y must have unit norm within 1e-6')
-  WIND_X=WIND_X/WIND_DIRECTION_NORM
-  WIND_Y=WIND_Y/WIND_DIRECTION_NORM
-  WIND_VECTOR_PRESENT=.TRUE.
 ENDIF
-! Canonical wrapper direction. The original component pair remains an alias.
-IF(OCEAN_CASE_SELECT>=0 .AND. H5_HAS(file,'Wind_Direction'))THEN
+direction=IEEE_VALUE(0.0D0,IEEE_QUIET_NAN)
+IF(OCEAN_CASE_SELECT>=0 .AND. H5_HAS(file,'Wind_Direction')) &
   CALL H5_READ_REAL(file,'Wind_Direction',direction,allow_nan=.TRUE.)
-  IF(.NOT.IEEE_IS_NAN(direction))THEN
-    direction=MODULO(direction,360.0D0)*FACTOR
-    direction_x=COS(direction)
-    direction_y=SIN(direction)
-    IF(WIND_VECTOR_PRESENT)THEN
-      IF(NORM2((/WIND_X-direction_x,WIND_Y-direction_y/))>WIND_NORM_TOL) &
-        CALL INPUT_ERROR('Wind_Direction conflicts with Wind_X/Wind_Y')
-    ENDIF
-    WIND_X=direction_x
-    WIND_Y=direction_y
-    WIND_VECTOR_PRESENT=.TRUE.
-  ENDIF
-ENDIF
+CALL SET_PACE_WIND(direction,have_x,have_y)
 CALL h5fclose_f(file,err)
 CALL CHECK_HDF5(err,'close PACE input',filename)
 CALL h5close_f(err)
 CALL CHECK_HDF5(err,'close HDF5 input interface',filename)
 END SUBROUTINE READ_PACE_HDF5
 
+LOGICAL FUNCTION IS_NAMELIST_INPUT(filename)
+CHARACTER(LEN=*),INTENT(IN) :: filename
+IS_NAMELIST_INPUT=INPUT_EXTENSION(filename)=='.nml'
+END FUNCTION IS_NAMELIST_INPUT
+
 LOGICAL FUNCTION IS_HDF5_INPUT(filename)
 CHARACTER(LEN=*),INTENT(IN) :: filename
-CHARACTER(LEN=LEN(filename)) :: lower
-INTEGER :: k,dot,code
-lower=TRIM(filename)
-DO k=1,LEN_TRIM(lower)
-  code=IACHAR(lower(k:k))
-  IF(code>=IACHAR('A') .AND. code<=IACHAR('Z'))lower(k:k)=ACHAR(code+32)
-ENDDO
-dot=SCAN(TRIM(lower),'.',BACK=.TRUE.)
-IS_HDF5_INPUT=.FALSE.
-IF(dot==0)RETURN
-SELECT CASE(TRIM(lower(dot:)))
+SELECT CASE(INPUT_EXTENSION(filename))
 CASE('.h5','.hdf5','.hdf','.nc')
   IS_HDF5_INPUT=.TRUE.
+CASE DEFAULT
+  IS_HDF5_INPUT=.FALSE.
 END SELECT
 END FUNCTION IS_HDF5_INPUT
+
+FUNCTION INPUT_EXTENSION(filename) RESULT(extension)
+CHARACTER(LEN=*),INTENT(IN) :: filename
+CHARACTER(LEN=LEN(filename)) :: extension
+INTEGER :: dot,k,code
+extension=''
+dot=SCAN(TRIM(filename),'.',BACK=.TRUE.)
+IF(dot==0)RETURN
+extension=filename(dot:)
+DO k=1,LEN_TRIM(extension)
+  code=IACHAR(extension(k:k))
+  IF(code>=IACHAR('A') .AND. code<=IACHAR('Z'))extension(k:k)=ACHAR(code+32)
+ENDDO
+END FUNCTION INPUT_EXTENSION
 
 SUBROUTINE INPUT_ERROR(message)
 CHARACTER(LEN=*),INTENT(IN) :: message

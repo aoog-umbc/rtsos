@@ -12,7 +12,7 @@
 #  Contact: Pengwang Zhai  |  [pwzhai@gmail.com]
 # ===============================================================
 
-OBJ=mathlib.o hdf5_utils.o mineral_refractive_index.o rttype_sos_rao_dg.o emis_sea.o SnowBRDF.o RossLiBRDF.o surface_glint.o Atmosphere_Profile.o Gas_Absorption_CS_Readin.o MAP_Instrument.o PACE_Instrument.o Save_Ocean_Rad.o rtsos_rao_dg.o rt_single_scattering.o bessel.o rtspecfunc.o spher.o bfit.o deltafit.o aerosol_microphysical_model.o WV_LBL_GRID.o PACE_MIE_PHMX_Init.o main_PACE_Simulator_DoubleK.o
+OBJ=mathlib.o hdf5_utils.o mineral_refractive_index.o rttype_sos_rao_dg.o emis_sea.o SnowBRDF.o RossLiBRDF.o surface_glint.o Atmosphere_Profile.o Gas_Absorption_CS_Readin.o MAP_Instrument.o PACE_Instrument.o Save_Ocean_Rad.o rtsos_rao_dg.o rt_single_scattering.o bessel.o rtspecfunc.o spher.o bfit.o deltafit.o aerosol_microphysical_model.o WV_LBL_GRID.o PACE_MIE_PHMX_Init.o PACE_Namelist_Input.o main_PACE_Simulator_DoubleK.o
 
 F90=gfortran
 #F90=ifort
@@ -129,7 +129,10 @@ WV_LBL_GRID.o: $(DIRCore)/WV_LBL_GRID.f90
 PACE_MIE_PHMX_Init.o: $(DIRMain)/PACE_MIE_PHMX_Init.f90
 	$(F90) -c $(FCFLAG) $(DEPFLAGS) $(LIBSHDF) $(DIRMain)/PACE_MIE_PHMX_Init.f90
 
-main_PACE_Simulator_DoubleK.o: $(DIRMain)/main_PACE_Simulator_DoubleK.f90
+PACE_Namelist_Input.o: $(DIRMain)/PACE_Namelist_Input.f90
+	$(F90) -c $(FCFLAG) $(DEPFLAGS) $(DIRMain)/PACE_Namelist_Input.f90
+
+main_PACE_Simulator_DoubleK.o: $(DIRMain)/main_PACE_Simulator_DoubleK.f90 PACE_Namelist_Input.o
 	$(F90) -c $(FCFLAG) $(DEPFLAGS) $(LIBSHDF) $(DIRMain)/main_PACE_Simulator_DoubleK.f90
 
 # Ensure module/dependency directories exist before any object compilation.

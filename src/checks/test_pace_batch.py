@@ -203,10 +203,13 @@ class BatchInputs(unittest.TestCase):
                         "scene = xr.load_dataset(infile)\n"
                         "assert scene.Case_ID.item() == '000042'\n"
                         "assert scene.Batch_ID.item() == 'land_cases'\n"
+                        "from rtsos.pace_input import read_land_spectrum\n"
+                        "spectrum = read_land_spectrum(scene.land_ref_spectra_filename.item())\n"
                         "for name, value in [('land_wavelength_nm', land.wavelength_land_ref), "
                         "('land_fiso', land.fiso), ('land_fvol', land.fvol), ('land_fgeo', land.fgeo), "
                         "('land_Bpol', land.Bpol), ('land_n_real', land.NMBRE), ('land_n_imag', land.NMBIM)]:\n"
-                        "    np.testing.assert_array_equal(scene[name], value, err_msg=name)\n",
+                        "    assert name not in scene\n"
+                        "    np.testing.assert_array_equal(spectrum[name], value, err_msg=name)\n",
                         surface_index=surface,
                     )
                     infile = directory / f"input_ps_land_cases_000042.{fmt}"
@@ -214,6 +217,8 @@ class BatchInputs(unittest.TestCase):
                     self.assertEqual(scene.OCEAN_CASE_SELECT.item(), (-200, -201, -202, -203)[surface])
                     self.assertEqual(scene.Config_SHA256.item(), configuration_sha256(scene))
                     self.assertEqual(scene.OUTFILE.item(), str(directory / "output_ps_land_cases_000042.h5"))
+                    self.assertEqual(scene.land_ref_spectra_filename.item(),
+                                     str(directory / "input_ps_land_cases_000042.land.txt"))
                     self.assertFalse(tuple(directory.glob("land_ref_spectra*")))
                     with (directory / "manifest_land_cases.csv").open(newline="") as stream:
                         rows = list(csv.DictReader(stream))

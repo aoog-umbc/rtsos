@@ -1,4 +1,5 @@
 add_library(pace_simulator
+   PACE_Namelist_Input.f90
    MAP_Instrument.f90
    PACE_Instrument.f90
    PACE_MIE_PHMX_Init.f90

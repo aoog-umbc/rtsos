@@ -169,6 +169,10 @@ class Program:
             path = args.outputs.parent / key / args.outputs.name
             self.run(value, path, args.tmp, args.dry)
 
+    def archive_input(self, infile: Path, directory: Path) -> None:
+        """Copy a generated input to the output directory."""
+        copy(infile, directory)
+
     def run(self, inputs: xr.Dataset, outputs: Path, tmp: Path, dry: bool) -> None:
         # within a temporary directory, write the input files and store
         # outputs from each program execution, run as a subprocess
@@ -190,7 +194,7 @@ class Program:
                 # convert a zero-dimensional dataset to a parameter file
                 # that gets copied to the folder with the combined outputs
                 infile, outfile = self.infile(tmpdir, one_input.squeeze())
-                copy(tmpdir / infile, outdir)
+                self.archive_input(tmpdir / infile, outdir)
                 if dry:
                     continue
                 # run RTSOS as subprocess

@@ -14,6 +14,7 @@
 
 import math
 from pathlib import Path
+from shutil import copy
 
 from dask.tokenize import tokenize
 
@@ -22,7 +23,7 @@ import xarray as xr
 from .core import Program
 from .parameters import Parameters as P
 from .pace_input import (
-    HDF5_INPUT_FORMATS, LAND_SPECTRAL_DIM, prepare_pace_input, write_hdf5_input,
+    HDF5_INPUT_FORMATS, NAMED_INPUT_FORMATS, LAND_SPECTRAL_DIM, prepare_pace_input, write_pace_input,
     embed_land_spectrum, write_land_spectrum_text,
 )
 
@@ -57,29 +58,47 @@ class PACE(Program):
 
     def infile(self, path: Path, dataset: xr.Dataset,
                input_format: str = "h5") -> tuple[Path, Path]:
-        """Write one scene using the same NetCDF4/HDF5 schema as the generators.
+        """Write one scene using the same named schema as the generators.
 
         The public wrapper input may contain sweep dimensions; Program.run
         selects scalar combinations before calling this method. Heritage text
-        can still be requested explicitly with input_format="txt".
+        can still be requested with input_format="txt"; "nml" writes NAMELIST.
         """
         scene = prepare_pace_input(self.scene_input(dataset))
         fmt = input_format.lower().lstrip(".")
-        if fmt not in ("txt", *HDF5_INPUT_FORMATS):
+        if fmt not in ("txt", *NAMED_INPUT_FORMATS):
             raise ValueError("Unsupported PACE input_format")
         if fmt == "txt" and scene.Use_User_Whitecap_Fraction.item():
-            raise ValueError("User whitecap fraction requires HDF5 input")
-        if fmt != "txt":
-            scene = embed_land_spectrum(scene)
-        identity = scene if scene.OCEAN_CASE_SELECT.item() < 0 else dataset
+            raise ValueError("User whitecap fraction requires named input ('h5', 'nc', or 'nml')")
+        identity = embed_land_spectrum(scene, validate_reference=True) if (
+            fmt != "txt" and scene.OCEAN_CASE_SELECT.item() < 0
+        ) else (scene if scene.OCEAN_CASE_SELECT.item() < 0 else dataset)
         outfile = Path(tokenize(identity, ensure_deterministic=True)).with_suffix(".outfile")
         infile = outfile.with_suffix(".infile." + fmt)
         if fmt != "txt":
             scene = scene.assign_coords(OUTFILE=str(path / outfile))
-            write_hdf5_input(path / infile, scene)
+            write_pace_input(path / infile, scene)
         else:
             self._write_text_input(path / infile, path / outfile, scene)
         return infile, outfile.with_suffix(".outfile.h5")
+
+    def archive_input(self, infile: Path, directory: Path) -> None:
+        """Keep archived land scenes usable after their temporary directory is removed."""
+        if infile.suffix.lower().lstrip('.') in HDF5_INPUT_FORMATS:
+            scene = xr.load_dataset(infile, engine='netcdf4')
+            if scene.OCEAN_CASE_SELECT.item() < 0:
+                source = Path(scene.land_ref_spectra_filename.item())
+                table = (directory / infile.with_suffix('.land.txt').name).resolve()
+                if source.resolve() != table:
+                    copy(source, table)
+                scene = scene.assign_coords(land_ref_spectra_filename=str(table))
+                if 'OUTFILE' in scene:
+                    scene = scene.assign_coords(OUTFILE=str(
+                        (directory / Path(scene.OUTFILE.item()).name).resolve()
+                    ))
+                write_pace_input(directory / infile.name, scene)
+                return
+        super().archive_input(infile, directory)
 
     def _write_text_input(self, filename: Path, outfile: Path, scene: xr.Dataset) -> None:
         """Serialize only the established positional fields and wind trailer."""

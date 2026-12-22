@@ -335,7 +335,7 @@ class Parameters:
         default=None,
         metadata={
             "long_name": "Land surface spectral input filename",
-            "comment": "Optional source text table for PACE land cases; the HDF5 writer embeds its wavelength grid and six spectral columns.",
+            "comment": "External seven-column text spectrum for PACE land cases in HDF5/NetCDF4, NAMELIST and heritage text inputs.",
         },
     )
     MAXMORDINPUT: Any = field(default=None, metadata={"dtype": np.int32})

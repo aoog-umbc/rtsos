@@ -169,10 +169,10 @@ optical model. The text-input generator scripts call this setting
 | `1` | Chlorophyll-based Case 1 water | Chlorophyll, `ap_select`, and water-column settings; no mineral tables |
 | `2` | Chlorophyll-associated particles plus mineral sediment | Case 2 particle inputs and the two mineral tables below |
 | `3` | Seven-parameter ocean model | Chlorophyll plus six absorption/backscattering parameters; no mineral tables |
-| `-200` | Lambertian land reflection mixed with Fresnel specular reflection | Embedded land spectrum with albedo, Lambertian fraction, and refractive index |
-| `-201` | Modified Rahman–Pinty–Verstraete (mRPV) land reflection | Embedded land spectrum with `pBRDFa`, `pBRDFk`, `pBRDFb`, `pBRDFe`, and refractive index |
+| `-200` | Lambertian land reflection mixed with Fresnel specular reflection | External land spectrum with albedo, Lambertian fraction, and refractive index |
+| `-201` | Modified Rahman–Pinty–Verstraete (mRPV) land reflection | External land spectrum with `pBRDFa`, `pBRDFk`, `pBRDFb`, `pBRDFe`, and refractive index |
 | `-202` | Snow reflection | Land spectral albedo file and `SnowBRDF_Data/brdfPaperMaterial/` auxiliary tables |
-| `-203` | Ross–Li land reflection with a polarized term | Embedded land spectrum with `fiso`, `fvol`, `fgeo`, `Bpol`, and refractive index |
+| `-203` | Ross–Li land reflection with a polarized term | External land spectrum with `fiso`, `fvol`, `fgeo`, `Bpol`, and refractive index |
 
 All cases still use the standard RTSOS auxiliary data described above. Use the ocean
 text-input generator for `0`–`3`, and the separate land generator for `-200`–`-203`;
@@ -264,7 +264,7 @@ selected project environment. Activating it selects the compatible Python,
 NumPy, pandas, xarray, and netCDF4 packages needed to generate HDF5 inputs.
 
 The ocean and land generators use explicit `batch_id` and `case_id` settings for
-HDF5/NetCDF inputs. For example, `batch_id = 'fwc_sweep'`, `case_id = 1`, and
+HDF5/NetCDF and NAMELIST inputs. For example, `batch_id = 'fwc_sweep'`, `case_id = 1`, and
 `input_format = 'h5'` produce:
 
 ```text
@@ -276,8 +276,8 @@ manifest_fwc_sweep.csv
 Choose IDs from a saved case list and set `output_dir` to the batch directory.
 Wind direction and whitecap coverage do not change these filenames. Numeric case
 IDs are padded to six digits; string IDs such as `'baseline'` are also supported.
-`input_format = 'nc'` changes only the input extension; simulator outputs remain
-`.h5`. Heritage text input retains the historical descriptive naming convention.
+`input_format = 'nc'` changes only the input extension; `input_format = 'nml'`
+writes a readable Fortran NAMELIST. Simulator outputs remain `.h5`. Heritage text input retains the historical descriptive naming convention.
 The default batch IDs are `ocean` and `land`, respectively, with `case_id = 1`.
 Other standalone generators and wrapper-generated filenames are unchanged.
 
@@ -288,7 +288,7 @@ The CSV manifest links each case to its filenames, wind settings, requested
 whitecap mode/coverage, configuration checksum, and simulator label. The output
 also retains `Whitecap_Fraction_Used`, which distinguishes actual coverage from
 requested settings for ocean cases. Land manifests leave wind fields blank and
-set `fwc_mode` to `not-applicable`; the embedded land surface spectra are covered
+set `fwc_mode` to `not-applicable`; the referenced land surface spectra are covered
 by the configuration checksum. `simulator_version` is an optional caller-supplied
 executable label, such as a build's Git revision; its default is `'unrecorded'` and it is
 not detected or verified against the executable.
@@ -332,7 +332,7 @@ input_path = land.pace_land_input_writer(
 This writes `land_runs/input_ps_land_sweep_000001.h5` and
 `land_runs/manifest_land_sweep.csv`, with `OUTFILE` pointing to
 `land_runs/output_ps_land_sweep_000001.h5`. The seven-column surface table is
-embedded in the input. Changing the surface model, its spectral coefficients, or
+`land_runs/input_ps_land_sweep_000001.land.txt`; the input contains its filename. Changing the surface model, its spectral coefficients, or
 other settings requires another case ID. Importing either generator creates no
 files, so it can be used from a batch driver.
 
@@ -462,11 +462,12 @@ environment has a different name, activate that name instead. The prompt should
 show the selected project environment. For an ocean input, run
 `python pace_simulator_twolayer_inputfile_ocean.py` after the same activation.
 
-In HDF5 mode, the land generator embeds the wavelength grid and all six surface
-spectrum columns in that input file. A separate `land_ref_spectra_RossLi` (or other
-land spectrum file) is no longer needed when running the generated HDF5 input.
-Regenerate existing inputs and rebuild the executable to use this version-3
-format. See the [embedded land spectrum datasets](Documentation/pace_ocean_optics.md#embedded-land-surface-spectra).
+New HDF5/NetCDF4 and NAMELIST land inputs store `land_ref_spectra_filename`
+and use the same seven-column text spectrum. The generator writes the spectrum
+to `<input-stem>.land.txt`; a supplied source table can be reused across scenes.
+Keep the input and spectrum together and update the reference path when moving
+them. Older embedded HDF5/NetCDF4 inputs remain readable. See the
+[land spectrum guide](Documentation/pace_ocean_optics.md#land-surface-spectra).
 
 The generators default to `input_format = 'h5'` and write a NetCDF4/HDF5 parameter
 file named `input_ps_*.h5`. Below, `input.h5` stands for that generated filename;
@@ -482,6 +483,13 @@ If your executable is in the current directory and has the `.exe` suffix, use:
 ```shell
 ./rtsos_PACE_Simulator_DoubleK.exe input.h5
 ```
+
+Set `input_format = 'nml'` for a human-readable Fortran NAMELIST scene and run it
+with `rtsos_PACE_Simulator_DoubleK input.nml`. Named settings can be reordered;
+omitted values use the defaults in the [commented template](Documentation/pace_input_example.nml).
+Wind direction and prescribed whitecap coverage are supported. Land scenes use a
+companion `.land.txt` spectrum. See the [NAMELIST guide](Documentation/pace_ocean_optics.md#human-readable-namelist-scenes)
+for syntax, paths, defaults and batch provenance.
 
 Set `input_format = 'txt'` in the generator to retain the heritage text format.
 See the [shared input format and environment instructions](Documentation/pace_ocean_optics.md#running-the-standalone-generators)
@@ -586,7 +594,8 @@ parameter names, dtypes, and shared writer as the standalone input generators.
 Generator `.h5` files can be opened with `xarray.load_dataset` and used by the
 wrapper. `.h5`, `.hdf5`, `.hdf`, and NetCDF4 `.nc` scene inputs can also be passed
 directly to the rebuilt executable. The wrapper expands scene parameter arrays
-into separate runs while preserving the embedded land spectral table.
+into separate runs while retaining each land-spectrum reference. Saved land scene
+inputs include a companion spectrum file with persistent paths.
 Heritage `.txt` and extensionless inputs remain supported by `READ_PACE_TEXT`.
 See the [common input schema and whitecap controls](Documentation/pace_ocean_optics.md#text-and-hdf5-scene-inputs).
 

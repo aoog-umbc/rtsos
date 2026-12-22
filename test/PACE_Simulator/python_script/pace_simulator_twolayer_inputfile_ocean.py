@@ -21,7 +21,7 @@ def ocean_input_writer(filestrbase,ipss,iocean, *, batch_id='ocean', case_id=1,
                        output_dir='.', simulator_version='unrecorded'):
     # filestrbase is retained as a human-readable description in HDF5 inputs.
     # Batch filenames depend only on caller-assigned IDs, never wind or fwc.
-    if input_format.lower().lstrip('.') in ('h5', 'hdf5', 'hdf', 'nc'):
+    if input_format.lower().lstrip('.') in ('h5', 'hdf5', 'hdf', 'nc', 'nml'):
         parameters = {
             'Wind_Speed': wndspd,
             'Solar_Zenith_Angle': theta0,
@@ -172,7 +172,7 @@ wind_vector = None  # e.g. (0.5, 0.8660254)
 
 # Wrapper-compatible NetCDF4/HDF5 ('h5', 'hdf5', or 'nc') or heritage text ('txt').
 # NetCDF4/HDF5 uses the wrapper's xarray and netCDF4 dependencies.
-input_format = 'h5'
+input_format = 'h5'  # 'nml' writes readable NAMELIST; 'txt' retains positional text
 
 # Stable IDs from your saved case list; increment case_id for different settings.
 # Produces input_ps_ocean_000001.h5, output_ps_ocean_000001.h5, and manifest_ocean.csv.

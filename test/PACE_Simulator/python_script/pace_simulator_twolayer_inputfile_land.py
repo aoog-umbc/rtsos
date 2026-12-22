@@ -20,7 +20,7 @@ from pace_input_io import input_filename, write_batch_input
 def pace_land_input_writer(filestrbase,ipss,icase, *, batch_id='land', case_id=1,
                            output_dir='.', simulator_version='unrecorded'):
     # Keep the descriptive label in metadata; filenames depend only on stable IDs.
-    if input_format.lower().lstrip('.') in ('h5', 'hdf5', 'hdf', 'nc'):
+    if input_format.lower().lstrip('.') in ('h5', 'hdf5', 'hdf', 'nc', 'nml'):
         parameters = {
             'Wind_Speed': wndspd,
             'Solar_Zenith_Angle': theta0,
@@ -57,7 +57,7 @@ def pace_land_input_writer(filestrbase,ipss,icase, *, batch_id='land', case_id=1
             'CFILE_AP': atmos_profile_filename,
             'Aerosol_Phasematrix_File_Hi': aerosol_phasematrix_file_hi,
             'Aerosol_Phasematrix_File_Low': aerosol_phasematrix_file_low,
-            # Embed the seven-column surface table in the HDF5 input.
+            # The shared writer exports these arrays to a referenced seven-column text table.
             'land_wavelength_nm': wavelength_land_ref,
             'land_fiso': fiso,
             'land_fvol': fvol,
@@ -149,7 +149,7 @@ wndspd=5.0 #only used for file consistency
 
 # Wrapper-compatible NetCDF4/HDF5 ('h5', 'hdf5', or 'nc') or heritage text ('txt').
 # NetCDF4/HDF5 uses the wrapper's xarray and netCDF4 dependencies.
-input_format = 'h5'
+input_format = 'h5'  # 'nml' writes readable NAMELIST; 'txt' retains positional text
 
 # Stable IDs from your saved case list; assign another case_id for different settings.
 # Produces input_ps_land_000001.h5, output_ps_land_000001.h5, and manifest_land.csv.

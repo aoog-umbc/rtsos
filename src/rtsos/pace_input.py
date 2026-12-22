@@ -1,7 +1,8 @@
-"""Shared single-scene PACE inputs: xarray coordinates in NetCDF4/HDF5.
+"""Shared single-scene PACE inputs: NetCDF4/HDF5 and Fortran NAMELIST.
 
 The wrapper expands sweep dimensions before calling this writer. Standalone
-inputs use exactly the same names and storage, and can be opened with xarray.
+inputs use the same parameter names. NetCDF4/HDF5 scenes can be opened with
+xarray; NAMELIST scenes can be edited in a text editor.
 """
 import math
 from dataclasses import fields
@@ -14,6 +15,80 @@ from .parameters import Parameters
 
 INPUT_FORMAT_VERSION = 3
 HDF5_INPUT_FORMATS = ('h5', 'hdf5', 'hdf', 'nc')
+NAMED_INPUT_FORMATS = (*HDF5_INPUT_FORMATS, 'nml')
+NAMELIST_FIELDS = frozenset({
+    'Batch_ID',
+    'Case_ID',
+    'Config_SHA256',
+    'Simulator_Version',
+    'Input_Format_Version',
+    'Wind_Speed',
+    'Solar_Zenith_Angle',
+    'wv_pace_ref',
+    'tau_ref_hi',
+    'height_particle_hi',
+    'height_particle_variance_hi',
+    'tau_ref_low',
+    'height_particle_low',
+    'height_particle_variance_low',
+    'Aerosol_Model',
+    'Aerosol_FMF',
+    'Relative_Humidity',
+    'OCEAN_CASE_SELECT',
+    'albedo_ground',
+    'water_depth_max',
+    'chla',
+    'phytoplankton_index_refraction',
+    'phytoplankton_spectral_slope',
+    'sediment_sample_num',
+    'sediment_spectral_slope',
+    'sediment_concentration',
+    'adg440',
+    'bbp660_BackscatterCoeff',
+    'Bp660_BackscatterFraction',
+    'Sdg',
+    'Sbp',
+    'S_Bp',
+    'ncolinput',
+    'nquadainput',
+    'nquadoinput',
+    'MAXMORDINPUT',
+    'NTHETAV',
+    'NPHIV',
+    'CHLA_HOMOGENEITY',
+    'OCEAN_RAMAN_FLAG',
+    'OCEAN_FCHLA_FLAG',
+    'OCEAN_FCDOM_FLAG',
+    'ap_select',
+    'MONOCHROMATIC_FLAG',
+    'hyspectral_flag',
+    'NonPhotochemicalQuenching_FLAG',
+    'OCEAN_PHMX_ONE',
+    'ATMOS_ZERO',
+    'SUN_GLINT_FLAG',
+    'gas_abs_flag',
+    'OZONE_COLUMN_DobsonUnit',
+    'H2O_COLUMN',
+    'NO2_COLUMN_DobsonUnit',
+    'Pressure_Surface_mb',
+    'WAVEBAND_SEG_FLAG',
+    'AirSensor_Height',
+    'pss_flag',
+    'Aux_Dir',
+    'Atmos_Dir',
+    'CFILE_AP',
+    'Aerosol_Phasematrix_File_Hi',
+    'Aerosol_Phasematrix_File_Low',
+    'OUTFILE',
+    'Use_User_Whitecap_Fraction',
+    'Whitecap_Fraction',
+    'Wind_X',
+    'Wind_Y',
+    'Wind_Direction',
+    'land_ref_spectra_filename',
+    'Input_File',
+    'Case_Description',
+})
 LAND_SPECTRAL_DIM = 'land_wavelength_nm'
 LAND_SPECTRAL_FIELDS = ('land_fiso', 'land_fvol', 'land_fgeo', 'land_Bpol',
                         'land_n_real', 'land_n_imag')
@@ -25,11 +100,11 @@ def input_filename(filestrbase, input_format, use_user_whitecap_fraction=False,
                    whitecap_fraction=None):
     """Choose an input suffix and keep prescribed runs distinct."""
     fmt = input_format.lower().lstrip('.')
-    if fmt not in ('txt', *HDF5_INPUT_FORMATS):
-        raise ValueError("input_format must be 'txt', 'h5', 'hdf5', 'hdf', or 'nc'")
+    if fmt not in ('txt', *NAMED_INPUT_FORMATS):
+        raise ValueError("input_format must be 'txt', 'h5', 'hdf5', 'hdf', 'nc', or 'nml'")
     if use_user_whitecap_fraction:
         if fmt == 'txt':
-            raise ValueError("User whitecap fraction requires HDF5 input; select input_format='h5'")
+            raise ValueError("User whitecap fraction requires named input; select 'h5', 'nc', or 'nml'")
         fraction = _fraction(whitecap_fraction)
         filestrbase += f'_fwc_{fraction:.8g}'
     return 'input_ps_' + filestrbase + '.' + fmt, filestrbase
@@ -158,15 +233,83 @@ def write_hdf5_input(filename, parameters, wind_vector=None,
                      use_user_whitecap_fraction=None, whitecap_fraction=None):
     """Write the wrapper-compatible NetCDF4 variant of HDF5.
 
-    Scene settings are scalar coordinates. Land surface tables are stored as
-    data variables on land_wavelength_nm, and travel with the .h5/.nc input. Optional OUTFILE is the Fortran
-    output stem; the wrapper supplies a separate stem for each expanded scene.
+    Scene settings are scalar coordinates. Land inputs reference a seven-column
+    text spectrum, shared with NAMELIST and heritage text. Array inputs create a
+    companion .land.txt file. Optional OUTFILE is the Fortran output stem.
     """
     scene = prepare_pace_input(parameters, wind_vector,
                                use_user_whitecap_fraction, whitecap_fraction)
-    scene = embed_land_spectrum(scene)
+    scene, companions = external_land_spectrum(filename, scene)
+    for path, text in companions.items():
+        path.write_text(text, encoding='utf-8')
     scene.attrs['description'] = 'PACE simulator scene input, NetCDF4/HDF5 version 3'
     scene.to_netcdf(Path(filename), engine='netcdf4', format='NETCDF4')
+
+
+def _namelist_literal(value):
+    """Quote strings for native Fortran, retaining binary floating-point values."""
+    if isinstance(value, str):
+        if any(char in value for char in ('\n', '\r', '\0')):
+            raise ValueError('NAMELIST strings cannot contain line breaks or NUL')
+        if len(value.encode('utf-8')) > 360:
+            raise ValueError('NAMELIST strings must fit the 360-byte input buffer')
+        return "'" + value.replace("'", "''") + "'"
+    if isinstance(value, (int, bool)):
+        return str(int(value))
+    if isinstance(value, float) and math.isfinite(value):
+        return format(value, '.17e').replace('e', 'd')
+    raise ValueError('NAMELIST numeric values must be finite scalars')
+
+
+def namelist_input_files(filename, parameters, **kwargs):
+    """Serialize one scene and an optional companion land table without writing.
+
+    The batch writer compares these exact contents before reusing an existing ID.
+    Paths, metadata and the semantic scene fingerprint retain their usual meaning.
+    """
+    filename = Path(filename)
+    scene, files = external_land_spectrum(filename, prepare_pace_input(parameters, **kwargs))
+    lines = ['! PACE single-scene input. Relative paths use the process working directory.',
+             '! Numeric switches use 0/1; SUN_GLINT_FLAG=0 includes glint.',
+             '! Omit Wind_Direction for isotropic glint. Edit paths when moving this scene.',
+             '&RTSOS_INPUT']
+    for name, variable in scene.variables.items():
+        if name not in NAMELIST_FIELDS:
+            raise ValueError('Unsupported PACE NAMELIST parameter: ' + name)
+        value = variable.item()
+        if name == 'Wind_Direction' and math.isnan(float(value)):
+            continue
+        literal = _namelist_literal(value)
+        # Keep long quoted strings on a separate line.
+        if len(literal) > 100:
+            lines.extend([f'  {name} =', f'    {literal}'])
+        else:
+            lines.append(f'  {name} = {literal}')
+    lines.append('/')
+    files[filename] = '\n'.join(lines) + '\n'
+    return files
+
+
+def write_namelist_input(filename, parameters, wind_vector=None,
+                         use_user_whitecap_fraction=None, whitecap_fraction=None):
+    """Write a readable .nml scene and, for land, a companion .land.txt spectrum."""
+    files = namelist_input_files(
+        filename, parameters, wind_vector=wind_vector,
+        use_user_whitecap_fraction=use_user_whitecap_fraction,
+        whitecap_fraction=whitecap_fraction,
+    )
+    for path, text in files.items():
+        path.write_text(text, encoding='utf-8')
+
+
+def write_pace_input(filename, parameters, **kwargs):
+    """Write a named scene, selecting NetCDF4/HDF5 or NAMELIST by extension."""
+    fmt = Path(filename).suffix.lower().lstrip('.')
+    if fmt == 'nml':
+        return write_namelist_input(filename, parameters, **kwargs)
+    if fmt in HDF5_INPUT_FORMATS:
+        return write_hdf5_input(filename, parameters, **kwargs)
+    raise ValueError('Named PACE input requires an HDF5/NetCDF4 or .nml suffix')
 
 
 def validate_land_spectrum(spectrum):
@@ -206,25 +349,61 @@ def read_land_spectrum(filename):
     return validate_land_spectrum(dict(zip(LAND_SPECTRAL_NAMES, table.T)))
 
 
-def embed_land_spectrum(scene):
-    """Make a land scene self-contained, using embedded arrays or a text source."""
+def embed_land_spectrum(scene, *, validate_reference=False):
+    """Materialize arrays for identity, validation and older embedded inputs.
+
+    New scene files store a filename. Fingerprints use the actual spectral values,
+    so an external table and its embedded equivalent retain the same identity.
+    """
     if scene.OCEAN_CASE_SELECT.item() >= 0:
         return scene
+    source = str(scene.get('land_ref_spectra_filename', xr.DataArray('')).item())
     if LAND_SPECTRAL_DIM not in scene:
-        source = str(scene.get('land_ref_spectra_filename', xr.DataArray('')).item())
         if not source:
             raise ValueError('Land cases require embedded spectral arrays or land_ref_spectra_filename')
         spectrum = read_land_spectrum(source)
         scene = prepare_pace_input(dict(scene.variables, **spectrum)).assign_attrs(scene.attrs)
         scene.attrs['land_spectrum_source'] = source
+    elif source and validate_reference:
+        referenced = read_land_spectrum(source)
+        arrays = validate_land_spectrum({name: scene[name] for name in LAND_SPECTRAL_NAMES})
+        if any(not np.array_equal(arrays[name], referenced[name]) for name in LAND_SPECTRAL_NAMES):
+            raise ValueError('Land spectral arrays conflict with land_ref_spectra_filename')
     return scene.drop_vars('land_ref_spectra_filename', errors='ignore')
+
+
+def external_land_spectrum(filename, scene):
+    """Return a filename-only scene and any companion table that must be written.
+
+    An explicit source table is validated and reused without modification.
+    Array-only scenes generate the same companion basename for all named formats.
+    References are absolute, matching the established NAMELIST path convention.
+    """
+    if scene.OCEAN_CASE_SELECT.item() >= 0:
+        return scene, {}
+    source = str(scene.get('land_ref_spectra_filename', xr.DataArray('')).item())
+    materialized = embed_land_spectrum(scene, validate_reference=True)
+    table = Path(source).resolve() if source else Path(filename).with_suffix('.land.txt').resolve()
+    if len(str(table).encode('utf-8')) > 359:
+        raise ValueError('Land spectrum path must fit the solver filename buffer')
+    companions = {} if source else {table: land_spectrum_text(materialized)}
+    stored = materialized.drop_dims(LAND_SPECTRAL_DIM).assign_coords(land_ref_spectra_filename=str(table))
+    return stored, companions
+
+
+def land_spectrum_text(scene):
+    """Serialize the common seven-column surface table without writing it."""
+    import io
+
+    arrays = validate_land_spectrum({name: scene[name] for name in LAND_SPECTRAL_NAMES})
+    table = np.column_stack([arrays[name] for name in LAND_SPECTRAL_NAMES])
+    stream = io.StringIO()
+    stream.write('wavelength_nm col2 col3 col4 col5 n_real n_imag\n')
+    stream.write(str(table.shape[0]) + '\n')
+    np.savetxt(stream, table, fmt='%.17g')
+    return stream.getvalue()
 
 
 def write_land_spectrum_text(filename, scene):
     """Export embedded surface data when heritage text output is requested."""
-    arrays = validate_land_spectrum({name: scene[name] for name in LAND_SPECTRAL_NAMES})
-    table = np.column_stack([arrays[name] for name in LAND_SPECTRAL_NAMES])
-    with Path(filename).open('w') as stream:
-        stream.write('wavelength_nm col2 col3 col4 col5 n_real n_imag\n')
-        stream.write(str(table.shape[0]) + '\n')
-        np.savetxt(stream, table, fmt='%.17g')
+    Path(filename).write_text(land_spectrum_text(scene), encoding='utf-8')

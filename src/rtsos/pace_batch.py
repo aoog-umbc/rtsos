@@ -18,7 +18,10 @@ import tempfile
 import numpy as np
 import xarray as xr
 
-from .pace_input import HDF5_INPUT_FORMATS, embed_land_spectrum, prepare_pace_input, write_hdf5_input
+from .pace_input import (
+    NAMED_INPUT_FORMATS, embed_land_spectrum, prepare_pace_input, write_hdf5_input,
+    namelist_input_files, external_land_spectrum,
+)
 
 
 _PROVENANCE = frozenset({
@@ -49,8 +52,8 @@ def case_filenames(batch_id, case_id, input_format="h5"):
     if case.isdigit():
         case = case.zfill(6)
     fmt = input_format.lower().lstrip(".")
-    if fmt not in HDF5_INPUT_FORMATS:
-        raise ValueError("Batch provenance requires NetCDF4/HDF5 input: choose 'h5' or 'nc'")
+    if fmt not in NAMED_INPUT_FORMATS:
+        raise ValueError("Batch provenance requires named input: choose 'h5', 'nc', or 'nml'")
     stem = f"{batch}_{case}"
     return Path(f"input_ps_{stem}.{fmt}"), Path(f"output_ps_{stem}.h5")
 
@@ -66,9 +69,12 @@ def _json_value(value):
 def configuration_sha256(scene):
     """Hash normalized input values, including a supplied simulator version label.
 
-    Identity, destination and description fields are excluded. This is not a
-    checksum of auxiliary file contents or of the executable.
+    Identity, destination and description fields are excluded.
+    Land spectra are materialized before hashing, including external tables.
+    Other auxiliary file contents and the executable are not checksummed.
     """
+    if 'OCEAN_CASE_SELECT' in scene and scene.OCEAN_CASE_SELECT.item() < 0:
+        scene = embed_land_spectrum(scene, validate_reference=True)
     values = {
         name: {"dims": list(variable.dims), "value": _json_value(np.asarray(variable).tolist())}
         for name, variable in sorted(scene.variables.items()) if name not in _PROVENANCE
@@ -103,7 +109,7 @@ def _locked_manifest(path):
 def write_batch_input(parameters, *, batch_id, case_id, input_format="h5",
                       output_dir=".", wind_vector=None, use_user_whitecap_fraction=None,
                       whitecap_fraction=None, description="", simulator_version="unrecorded"):
-    """Write a named HDF5 scene and append its case to a locked CSV manifest.
+    """Write a named HDF5/NAMELIST scene and append its case to a locked CSV manifest.
 
     Identical cases may be reused without rewriting the input or duplicating a
     row. Reusing an ID for different settings or input formats raises an error.
@@ -122,10 +128,10 @@ def write_batch_input(parameters, *, batch_id, case_id, input_format="h5",
             raise ValueError("PACE input/output paths must fit the solver's 360-byte filename buffer")
     if not isinstance(simulator_version, str) or not simulator_version or len(simulator_version.encode("utf-8")) > 359:
         raise ValueError("simulator_version must be a nonempty label shorter than 360 bytes")
-    scene = embed_land_spectrum(prepare_pace_input(
+    scene = prepare_pace_input(
         parameters, wind_vector=wind_vector,
         use_user_whitecap_fraction=use_user_whitecap_fraction, whitecap_fraction=whitecap_fraction,
-    ))
+    )
     scene = scene.assign_coords(Simulator_Version=simulator_version)
     checksum = configuration_sha256(scene)
     scene = scene.assign_coords(
@@ -154,18 +160,53 @@ def write_batch_input(parameters, *, batch_id, case_id, input_format="h5",
             raise ValueError(f"Case {batch}/{case} already has different settings; choose another case_id")
         if output_path.exists() and not matches:
             raise FileExistsError(f"Output exists without a matching manifest record: {output_path}")
-        if input_path.exists():
+        if input_path.suffix.lower() == '.nml':
+            files = namelist_input_files(input_path, scene)
+            # Include the readable land spectrum in the reuse checks.
+            for path, text in files.items():
+                if path.exists() and path.read_text(encoding='utf-8') != text:
+                    raise ValueError(f"Existing input differs from case {batch}/{case}; choose another case_id")
+            for path, text in files.items():
+                if path.exists():
+                    continue
+                descriptor, temporary = tempfile.mkstemp(prefix='.pace-input-', dir=directory)
+                os.close(descriptor)
+                try:
+                    Path(temporary).write_text(text, encoding='utf-8')
+                    os.link(temporary, path)
+                finally:
+                    Path(temporary).unlink(missing_ok=True)
+        elif input_path.exists():
             existing = xr.load_dataset(input_path, engine="netcdf4")
             identities = ("Batch_ID", "Case_ID", "Input_File", "OUTFILE", "Config_SHA256")
+            try:
+                existing_checksum = configuration_sha256(existing)
+            except (OSError, ValueError) as error:
+                raise ValueError(f"Existing land input cannot be verified for case {batch}/{case}") from error
             if (any(name not in existing or existing[name].item() != scene[name].item() for name in identities)
-                    or configuration_sha256(existing) != checksum):
+                    or existing_checksum != checksum):
                 raise ValueError(f"Existing input differs from case {batch}/{case}; choose another case_id")
         else:
+            stored, companions = external_land_spectrum(input_path, scene)
+            # Publish the final-name spectrum first; never derive it from a temp file.
+            for path, text in companions.items():
+                if path.exists() and path.read_text(encoding='utf-8') != text:
+                    raise ValueError(f"Existing land spectrum differs from case {batch}/{case}")
+            for path, text in companions.items():
+                if path.exists():
+                    continue
+                descriptor, temporary = tempfile.mkstemp(prefix='.pace-input-', dir=directory)
+                os.close(descriptor)
+                try:
+                    Path(temporary).write_text(text, encoding='utf-8')
+                    os.link(temporary, path)
+                finally:
+                    Path(temporary).unlink(missing_ok=True)
             # Publish a complete input without ever replacing an existing file.
             descriptor, temporary = tempfile.mkstemp(prefix=".pace-input-", suffix=".h5", dir=directory)
             os.close(descriptor)
             try:
-                write_hdf5_input(temporary, scene)
+                write_hdf5_input(temporary, stored)
                 os.link(temporary, input_path)
             finally:
                 Path(temporary).unlink(missing_ok=True)
