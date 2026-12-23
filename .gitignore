@@ -76,3 +76,6 @@ __pycache__/
 
 # Include the PACE output-path regression checks.
 !/src/checks/test_pace_output_paths.py
+
+# Include the ocean phase-storage regression check.
+!/src/checks/test_ocean_phase_storage.py

@@ -903,6 +903,35 @@ build produces `rtsos_PACE_Simulator_DoubleK.exe` in its build directory. Rebuil
 executable used by your scripts, or reinstall the updated Python package so its bundled
 executable is rebuilt.
 
+## Ocean phase-matrix memory
+
+The core stores the ocean scattering matrices (`PMO`, `PMOX`, and `SPMO`) only
+over the particle-ID range used by the ocean layers. Atmospheric particle types
+outside that range are neither stored nor evaluated in these ocean matrices.
+When `OCEAN_PHMX_ONE=1`, all water layers share one ID, so each ocean matrix has
+one particle slot. With `OCEAN_PHMX_ONE=0`, the PACE driver uses consecutive ocean
+IDs and retains the separate matrices for those layers. Input formats, particle
+IDs, and optical calculations are unchanged; rebuild the executable to use this.
+
+`PMO` storage in bytes is `NQUADO**2 * N_ocean_ids * (MAXMORD+1) * 16 * 8`,
+where `N_ocean_ids` is the inclusive ocean particle-ID range. For example, at
+`NQUADO=62`, `MAXMORD=40`, and `NUMMIE=104`, a shared water phase matrix reduces
+this allocation from about 1.95 GiB to 19.2 MiB. This is the saving for `PMO`
+alone; atmospheric matrices, gas tables, and spectral output storage still
+contribute to total process memory. Custom core callers with gaps between ocean
+IDs retain the intervening slots.
+
+The bounds and numerical-equivalence regression needs only `gfortran`:
+
+```sh
+python -B -m unittest discover -s src/checks -p test_ocean_phase_storage.py -v
+```
+
+It compares every retained element against the full layout, covering single and
+multiple water IDs, scalar/vector calculations, flat/rough interfaces, and
+viewing-angle matrices. The small test allocations use the actual core allocation
+statements, and run the actual matrix-generation routines with bounds checking.
+
 ## Troubleshooting
 
 | Symptom | What to check |
