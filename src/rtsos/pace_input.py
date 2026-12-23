@@ -413,6 +413,21 @@ def external_land_spectrum(filename, scene):
     return stored, companions
 
 
+def land_spectrum_header(surface_type):
+    """Name the seven spectrum columns for the selected land BRDF model."""
+    columns = {
+        -200: ('albedo', 'fraction_lambertian', 'unused_4', 'unused_5', 'n_real', 'n_imag'),
+        -201: ('pBRDFa', 'pBRDFk', 'pBRDFb', 'pBRDFe', 'n_real', 'n_imag'),
+        -202: ('snow_albedo', 'unused_3', 'unused_4', 'unused_5', 'unused_6', 'unused_7'),
+        -203: ('fiso', 'fvol', 'fgeo', 'Bpol', 'n_real', 'n_imag'),
+    }
+    try:
+        fields = columns[int(surface_type)]
+    except KeyError:
+        raise ValueError(f'Unsupported land surface model: {surface_type}') from None
+    return ' '.join(('wavelength_nm', *fields))
+
+
 def land_spectrum_text(scene):
     """Serialize the common seven-column surface table without writing it."""
     import io
@@ -420,7 +435,7 @@ def land_spectrum_text(scene):
     arrays = validate_land_spectrum({name: scene[name] for name in LAND_SPECTRAL_NAMES})
     table = np.column_stack([arrays[name] for name in LAND_SPECTRAL_NAMES])
     stream = io.StringIO()
-    stream.write('wavelength_nm col2 col3 col4 col5 n_real n_imag\n')
+    stream.write(land_spectrum_header(scene.OCEAN_CASE_SELECT.item()) + '\n')
     stream.write(str(table.shape[0]) + '\n')
     np.savetxt(stream, table, fmt='%.17g')
     return stream.getvalue()

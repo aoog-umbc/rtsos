@@ -356,11 +356,25 @@ input is reused. Array inputs create the same companion table.
 The file has a header, a wavelength count, and seven columns:
 
 ```text
-wavelength_nm col2 col3 col4 col5 n_real n_imag
+wavelength_nm albedo fraction_lambertian unused_4 unused_5 n_real n_imag
 2
 350 0.1 0.2 0 0 1.4 0
 1000 0.1 0.2 0 0 1.4 0
 ```
+
+Generated headers name the columns for the selected BRDF type:
+
+```text
+-200: wavelength_nm albedo fraction_lambertian unused_4 unused_5 n_real n_imag
+-201: wavelength_nm pBRDFa pBRDFk pBRDFb pBRDFe n_real n_imag
+-202: wavelength_nm snow_albedo unused_3 unused_4 unused_5 unused_6 unused_7
+-203: wavelength_nm fiso fvol fgeo Bpol n_real n_imag
+```
+
+The same labels are used by the shared named-input writer and the legacy text
+generator. Numeric placeholders remain in unused columns. Headers are descriptive;
+the readers and configuration fingerprints use the unchanged numerical data rows.
+Existing tables with older headers remain readable and reusable in batch cases.
 
 The physical meanings of columns 2–5 depend on the selected land model. The Python
 array names below remain supported for convenience and for older embedded inputs:

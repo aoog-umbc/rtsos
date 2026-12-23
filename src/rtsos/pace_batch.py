@@ -174,8 +174,14 @@ def write_batch_input(parameters, *, batch_id, case_id, input_format="h5",
                     files[input_path] = actual
             # Include the readable land spectrum in the reuse checks.
             for path, text in files.items():
-                if path.exists() and path.read_text(encoding='utf-8') != text:
-                    raise ValueError(f"Existing input differs from case {batch}/{case}; choose another case_id")
+                if path.exists():
+                    actual = path.read_text(encoding='utf-8')
+                    # Spectrum headers are descriptive; older labels do not
+                    # change the wavelength count or numerical data rows.
+                    same_contents = (actual == text if path == input_path else
+                                     actual.partition('\n')[2] == text.partition('\n')[2])
+                    if not same_contents:
+                        raise ValueError(f"Existing input differs from case {batch}/{case}; choose another case_id")
             for path, text in files.items():
                 if path.exists():
                     continue
@@ -204,7 +210,8 @@ def write_batch_input(parameters, *, batch_id, case_id, input_format="h5",
             stored, companions = external_land_spectrum(input_path, scene)
             # Publish the final-name spectrum first; never derive it from a temp file.
             for path, text in companions.items():
-                if path.exists() and path.read_text(encoding='utf-8') != text:
+                if (path.exists() and path.read_text(encoding='utf-8').partition('\n')[2]
+                        != text.partition('\n')[2]):
                     raise ValueError(f"Existing land spectrum differs from case {batch}/{case}")
             for path, text in companions.items():
                 if path.exists():

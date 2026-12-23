@@ -15,7 +15,7 @@
 import numpy as np
 import random
 import sys
-from pace_input_io import input_filename, write_batch_input
+from pace_input_io import input_filename, write_batch_input, land_spectrum_header
 
 def pace_land_input_writer(filestrbase,ipss,icase, *, batch_id='land', case_id=1,
                            output_dir='.', simulator_version='unrecorded'):
@@ -137,7 +137,7 @@ def surf_spec_writer(land_ref_spectra_filename):
     for iwave in range(len(wavelength_land_ref)) :
         spectra_data.append('{} {} {} {} {} {} {}\n'.format(wavelength_land_ref[iwave], fiso[iwave], fvol[iwave], fgeo[iwave], Bpol[iwave],NMBRE[iwave],NMBIM[iwave]))
     f = open(land_ref_spectra_filename, 'w')
-    f.write("%s" % header)
+    f.write(land_spectrum_header(bottom_case_select[icase]) + '\n')
     f.write("%d" % nwv_land_ref + '        #number of wavelength \n')
     f.writelines(spectra_data)
     f.close()
@@ -268,7 +268,7 @@ aerosol_phasematrix_file_low='output_flexible_aerosol_fullwave.h5'
 ipss=1
 
 if bottom_case_select[icase] == -200 :
-	header="wavelength_nm   albedo  fraction_lambertian  blank  blank   refin_re   refin_im \n"
+	header = land_spectrum_header(bottom_case_select[icase]) + '\n'
 	nwv_land_ref=6
 	wavelength_land_ref=np.array([300.,440.,550.,664.,867.,2260.])
 	fiso=np.array([0.2,0.2,0.2,0.2,0.2,0.2])
@@ -278,7 +278,7 @@ if bottom_case_select[icase] == -200 :
 	NMBRE=1.5*np.ones([nwv_land_ref])
 	NMBIM=np.zeros([nwv_land_ref])
 elif bottom_case_select[icase] == -201 :
-	header="wavelength_nm   pBRDFa   pBRDFk   pBRDFb  pBRDFe  refin_re   refin_im  \n"
+	header = land_spectrum_header(bottom_case_select[icase]) + '\n'
 	nwv_land_ref=6
 	wavelength_land_ref=np.array([300.,440.,550.,664.,867.,2260.])
 	fiso=0.155*np.ones(len(wavelength_land_ref))
@@ -288,7 +288,7 @@ elif bottom_case_select[icase] == -201 :
 	NMBRE=1.5*np.ones([nwv_land_ref])
 	NMBIM=np.zeros([nwv_land_ref])
 elif bottom_case_select[icase] == -202 :
-	header="wavelength_nm   albedo blank blank blank blank blank  \n"
+	header = land_spectrum_header(bottom_case_select[icase]) + '\n'
 	nwv_land_ref=6
 	wavelength_land_ref=np.array([300.,440.,550.,664.,867.,2260.])
 	fiso=np.array([0.99,0.9878,0.9822,0.9615,0.90,0.19])
@@ -298,7 +298,7 @@ elif bottom_case_select[icase] == -202 :
 	NMBRE=1.5*np.ones([nwv_land_ref])
 	NMBIM=np.zeros([nwv_land_ref])
 else :
-	header="wavelength_nm   fiso   fvol   fgeo   Bpol   refin_re   refin_im  \n"
+	header = land_spectrum_header(bottom_case_select[icase]) + '\n'
 	nwv_land_ref=6
 	wavelength_land_ref=np.array([300.,440.,550.,664.,867.,2260.])
 	fiso=np.array([0.05,0.05,0.05,0.05,0.05,0.05])
